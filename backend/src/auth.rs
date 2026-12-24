@@ -1,0 +1,143 @@
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
+use openssl::x509::X509;
+use serde::Deserialize;
+use tokio::sync::Mutex;
+
+const CERTIFICATES: &str =
+    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+
+pub struct Auth {
+    project: String,
+    client: reqwest::Client,
+    keys: Mutex<Option<KeyCache>>,
+    #[cfg(debug_assertions)]
+    pub local_token: Option<String>,
+}
+
+struct KeyCache {
+    keys: HashMap<String, String>,
+    expires: Instant,
+}
+
+#[derive(Deserialize)]
+struct Claims {
+    sub: String,
+    iat: u64,
+    auth_time: u64,
+    firebase: FirebaseClaims,
+}
+
+#[derive(Deserialize)]
+struct FirebaseClaims {
+    sign_in_provider: String,
+    tenant: Option<String>,
+}
+
+impl Auth {
+    pub fn new(project: String) -> anyhow::Result<Self> {
+        Ok(Self {
+            project,
+            client: reqwest::Client::builder()
+                .timeout(Duration::from_secs(5))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+            keys: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            local_token: None,
+        })
+    }
+
+    async fn certificate(&self, kid: &str) -> anyhow::Result<Option<String>> {
+        let mut cache = self.keys.lock().await;
+        if let Some(current) = cache
+            .as_ref()
+            .filter(|entry| entry.expires > Instant::now())
+        {
+            return Ok(current.keys.get(kid).cloned());
+        }
+
+        let response = self
+            .client
+            .get(CERTIFICATES)
+            .send()
+            .await?
+            .error_for_status()?;
+        let max_age = response
+            .headers()
+            .get("cache-control")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| {
+                value
+                    .split(',')
+                    .find_map(|item| item.trim().strip_prefix("max-age=")?.parse::<u64>().ok())
+            })
+            .unwrap_or(0);
+        let age = response
+            .headers()
+            .get("age")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(0);
+        let keys: HashMap<String, String> = response.json().await?;
+        let selected = keys.get(kid).cloned();
+        *cache = Some(KeyCache {
+            keys,
+            expires: Instant::now() + Duration::from_secs(max_age.saturating_sub(age).min(86400)),
+        });
+        Ok(selected)
+    }
+
+    pub async fn uid(&self, token: &str) -> Option<String> {
+        #[cfg(debug_assertions)]
+        if self.local_token.as_ref().is_some_and(|secret| {
+            secret.len() == token.len() && openssl::memcmp::eq(secret.as_bytes(), token.as_bytes())
+        }) {
+            return Some("local-operator".into());
+        }
+
+        if self.project.is_empty() {
+            return None;
+        }
+
+        let header = decode_header(token).ok()?;
+        if header.alg != Algorithm::RS256 {
+            return None;
+        }
+        let cert = match self.certificate(header.kid.as_deref()?).await {
+            Ok(cert) => cert?,
+            Err(error) => {
+                tracing::warn!(%error, "Firebase signing certificates unavailable");
+                return None;
+            }
+        };
+        let rsa = X509::from_pem(cert.as_bytes())
+            .ok()?
+            .public_key()
+            .ok()?
+            .rsa()
+            .ok()?;
+        let key = DecodingKey::from_rsa_raw_components(&rsa.n().to_vec(), &rsa.e().to_vec());
+        let mut validation = Validation::new(Algorithm::RS256);
+        validation.set_issuer(&[format!("https://securetoken.google.com/{}", self.project)]);
+        validation.set_audience(&[&self.project]);
+        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+        validation.leeway = 0;
+        let claims = decode::<Claims>(token, &key, &validation).ok()?.claims;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+        if claims.sub.is_empty()
+            || claims.sub.chars().count() > 128
+            || claims.iat > now
+            || claims.auth_time > claims.iat
+            || claims.firebase.sign_in_provider != "google.com"
+            || claims.firebase.tenant.is_some()
+        {
+            return None;
+        }
+        Some(claims.sub)
+    }
+}

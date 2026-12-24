@@ -1,0 +1,31 @@
+fragment PostFields on Post {
+  id
+  body
+  language
+  createdAt
+  images {
+    id
+    alt
+    width
+    height
+  }
+}
+
+query Feed($after: String) {
+  posts(after: $after) {
+    items { ...PostFields }
+    nextCursor
+  }
+}
+
+query PostDetail($id: UUID!) {
+  post(id: $id) { ...PostFields }
+}
+
+query OperatorAccess {
+  operator
+}
+
+mutation DeletePost($id: UUID!) {
+  deletePost(id: $id)
+}

@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 2 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: i18n_oops
+          POSTGRES_PASSWORD: local_ci
+          POSTGRES_DB: i18n_oops
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U i18n_oops -d i18n_oops"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
+      - name: Verify Rust API and exported schema
+        working-directory: backend
+        run: |
+          cargo +1.96.0 fmt --check
+          cargo +1.96.0 clippy --locked --all-targets -- -D warnings
+          cargo +1.96.0 run --locked --quiet -- --schema > "${RUNNER_TEMP}/i18n-oops-schema.graphql"
+          diff -u schema.graphql "${RUNNER_TEMP}/i18n-oops-schema.graphql"
+      - name: Verify web build and generated types
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run codegen
+          git diff --exit-code -- lib/generated.ts
+          npm run typecheck
+          npm run build
+      - name: Exercise publishing and deletion
+        env:
+          DATABASE_URL: postgresql://i18n_oops:local_ci@127.0.0.1:5432/i18n_oops
+        run: |
+          LOCAL_OPERATOR_TOKEN="$(openssl rand -hex 32)"
+          export LOCAL_OPERATOR_TOKEN
+          backend/target/debug/i18n-oops-api > "${RUNNER_TEMP}/i18n-oops-api.log" 2>&1 &
+          api_pid=$!
+          (cd web && exec ./node_modules/.bin/next start --hostname 127.0.0.1) > "${RUNNER_TEMP}/i18n-oops-web.log" 2>&1 &
+          web_pid=$!
+          trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
+          curl --silent --show-error --fail --retry 15 --retry-connrefused http://127.0.0.1:4000/health
+          curl --silent --show-error --fail --retry 15 --retry-connrefused http://127.0.0.1:3000/ja > /dev/null
+          node scripts/smoke.mjs
+      - name: Show server logs after a failed test
+        if: failure()
+        run: |
+          for log in "${RUNNER_TEMP}"/i18n-oops-*.log; do
+            if test -f "$log"; then cat "$log"; fi
+          done
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: npm audit --audit-level=moderate
+        working-directory: web
+      - run: python3 scripts/check-crate-age.py
+      - run: rustup toolchain install 1.96.0 --profile minimal
+      - run: cargo +1.96.0 install cargo-audit --version 0.23.0 --locked
+      - name: Check the Rust dependency graph and RustSec advisories
+        working-directory: backend
+        run: |
+          cargo +1.96.0 tree --locked --edges normal,build --target all --prefix none > "${RUNNER_TEMP}/i18n-oops-crates.txt"
+          if rg '^(libsqlite3-sys|rsa) v' "${RUNNER_TEMP}/i18n-oops-crates.txt"; then
+            echo "A dependency covered by an audit exception is now active."
+            exit 1
+          fi
+          # These advisories affect optional SQLite/MySQL features of SQLx recorded in Cargo.lock.
+          cargo audit --ignore RUSTSEC-2026-0459 --ignore RUSTSEC-2023-0071
