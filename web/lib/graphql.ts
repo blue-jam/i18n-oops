@@ -1,6 +1,6 @@
 export async function requestGraphQL<Data>(
   query: string,
-  variables: Record<string, string | undefined> = {},
+  variables: Record<string, unknown> = {},
   url = "/api/graphql",
   token?: string,
 ): Promise<Data> {

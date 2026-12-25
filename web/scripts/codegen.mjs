@@ -1,6 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { codegen } from "@graphql-codegen/core";
-import * as typescript from "@graphql-codegen/typescript";
 import * as operations from "@graphql-codegen/typescript-operations";
 import { parse, print, separateOperations, stripIgnoredCharacters } from "graphql";
 
@@ -11,8 +10,8 @@ const types = await codegen({
   filename: "lib/generated.ts",
   schema,
   documents: [{ location, document }],
-  plugins: [{ typescript: {} }, { operations: {} }],
-  pluginMap: { typescript, operations },
+  plugins: [{ operations: {} }],
+  pluginMap: { operations },
   config: {
     useTypeImports: true,
     strictScalars: true,

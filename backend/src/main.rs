@@ -1,12 +1,20 @@
+mod accounts;
+mod api_policy;
 mod auth;
+mod graphql;
 mod identity;
 mod images;
+mod input;
+mod models;
+mod moderation;
 mod posts;
+mod service_error;
+mod store;
 
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
 use anyhow::Context as _;
-use async_graphql::{EmptySubscription, Schema};
+use async_graphql::{EmptySubscription, MergedObject, Schema};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Multipart, Path, State},
@@ -19,7 +27,21 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-type ApiSchema = Schema<posts::Query, posts::Mutation, EmptySubscription>;
+#[derive(MergedObject)]
+struct Query(
+    graphql::PostQuery,
+    graphql::AccountQuery,
+    graphql::ModerationQuery,
+);
+
+#[derive(MergedObject)]
+struct Mutation(
+    graphql::PostMutation,
+    graphql::AccountMutation,
+    graphql::ModerationMutation,
+);
+
+type ApiSchema = Schema<Query, Mutation, EmptySubscription>;
 
 #[derive(Clone)]
 pub struct App {
@@ -34,10 +56,22 @@ struct Server {
     schema: ApiSchema,
 }
 
-fn schema() -> async_graphql::SchemaBuilder<posts::Query, posts::Mutation, EmptySubscription> {
-    Schema::build(posts::Query, posts::Mutation, EmptySubscription)
-        .limit_depth(8)
-        .limit_complexity(200)
+fn schema() -> async_graphql::SchemaBuilder<Query, Mutation, EmptySubscription> {
+    Schema::build(
+        Query(
+            graphql::PostQuery,
+            graphql::AccountQuery,
+            graphql::ModerationQuery,
+        ),
+        Mutation(
+            graphql::PostMutation,
+            graphql::AccountMutation,
+            graphql::ModerationMutation,
+        ),
+        EmptySubscription,
+    )
+    .limit_depth(8)
+    .limit_complexity(200)
 }
 
 #[tokio::main]
@@ -47,7 +81,19 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    dotenvy::dotenv().ok();
+    // Open the local path directly because dotenvy's discovery skips named pipes.
+    let config = dotenvy::from_path(".env").or_else(|error| {
+        if error.not_found() {
+            dotenvy::dotenv().map(|_| ())
+        } else {
+            Err(error)
+        }
+    });
+    if let Err(error) = config
+        && !error.not_found()
+    {
+        anyhow::bail!("Could not read .env. Check the mount and the dotenv syntax.");
+    }
     tracing_subscriber::fmt::init();
     let addr: SocketAddr = std::env::var("BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:4000".into())
@@ -55,30 +101,47 @@ async fn main() -> anyhow::Result<()> {
         .context("Invalid BIND_ADDR")?;
     let pool = PgPoolOptions::new()
         .max_connections(8)
-        .connect(&std::env::var("DATABASE_URL").context("DATABASE_URL is required")?)
+        .connect(
+            &std::env::var("DATABASE_URL")
+                .context("DATABASE_URL is required in the process environment or backend/.env")?,
+        )
         .await?;
     sqlx::migrate!().run(&pool).await?;
 
-    let auth = auth::Auth::new(std::env::var("FIREBASE_PROJECT_ID").unwrap_or_default())?;
+    let auth = auth::Auth::new(
+        std::env::var("FIREBASE_PROJECT_ID").unwrap_or_default(),
+        std::env::var("FIREBASE_WEB_API_KEY").unwrap_or_default(),
+    )?;
     #[cfg(debug_assertions)]
-    let auth = if let Ok(secret) = std::env::var("LOCAL_OPERATOR_TOKEN") {
-        anyhow::ensure!(
-            addr.ip().is_loopback(),
-            "Local operator requires a loopback bind address"
-        );
-        anyhow::ensure!(
-            secret.len() >= 32,
-            "Local operator token must be at least 32 bytes"
-        );
-        sqlx::query(
-            "INSERT INTO operators (firebase_uid) VALUES ('local-operator') ON CONFLICT DO NOTHING",
-        )
-        .execute(&pool)
-        .await?;
+    let auth = {
         let mut auth = auth;
-        auth.local_token = Some(secret);
-        auth
-    } else {
+        for (name, uid) in [
+            ("LOCAL_TEST_MEMBER_TOKEN", "local-test-member"),
+            ("LOCAL_TEST_OTHER_TOKEN", "local-test-other"),
+            ("LOCAL_TEST_ADMIN_TOKEN", "local-test-admin"),
+        ] {
+            if let Ok(secret) = std::env::var(name) {
+                anyhow::ensure!(
+                    addr.ip().is_loopback(),
+                    "Test credentials require a loopback bind address"
+                );
+                anyhow::ensure!(secret.len() >= 32, "{name} must be at least 32 bytes");
+                anyhow::ensure!(
+                    auth.test_tokens
+                        .iter()
+                        .all(|(_, existing)| *existing != secret),
+                    "Test credentials must be different"
+                );
+                auth.test_tokens.push((uid, secret));
+            }
+        }
+        anyhow::ensure!(
+            auth.test_tokens.is_empty()
+                || std::env::var("FIREBASE_PROJECT_ID")
+                    .unwrap_or_default()
+                    .is_empty(),
+            "Test credentials require a separate backend without Firebase configured"
+        );
         auth
     };
 
@@ -88,6 +151,7 @@ async fn main() -> anyhow::Result<()> {
         uploads: Arc::new(Semaphore::new(2)),
     };
     let schema = schema().data(app.clone()).finish();
+    tokio::spawn(store::moderation::expire_records(app.pool.clone()));
     let router = Router::new()
         .route("/health", get(|| async { StatusCode::NO_CONTENT }))
         .route(
@@ -112,8 +176,8 @@ async fn graphql(
     headers: HeaderMap,
     Json(mut request): Json<async_graphql::Request>,
 ) -> Json<async_graphql::Response> {
-    if let Some(operator) = identity::operator(&server.app, &headers).await {
-        request = request.data(operator);
+    if let Some(identity) = identity::authenticate(&server.app, &headers).await {
+        request = request.data(identity);
     }
     Json(server.schema.execute(request).await)
 }
@@ -131,9 +195,19 @@ async fn upload(
     mut multipart: Multipart,
 ) -> Result<(StatusCode, Json<CreatedPost>), UploadError> {
     let app = server.app;
-    let operator = identity::operator(&app, &headers)
+    let identity = identity::authenticate(&app, &headers)
         .await
         .ok_or((StatusCode::FORBIDDEN, "forbidden"))?;
+    let member = identity
+        .has_role(&app.pool, api_policy::RestrictedOperation::PublishPost)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "Account lookup failed");
+            (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed")
+        })?;
+    if !member {
+        return Err((StatusCode::FORBIDDEN, "forbidden"));
+    }
     let permit = app
         .uploads
         .clone()
@@ -142,6 +216,7 @@ async fn upload(
 
     let mut fields = HashMap::new();
     let mut files = Vec::new();
+    let mut tags = Vec::new();
     let mut alts = Vec::new();
     let mut total = 0;
     while let Some(mut field) = multipart.next_field().await.map_err(multipart_error)? {
@@ -149,15 +224,22 @@ async fn upload(
         let limit = match name.as_str() {
             "body" | "language" if !fields.contains_key(&name) => 16_384,
             "alt" if alts.len() < images::MAX_IMAGES => 4096,
+            "tag" if tags.len() < posts::MAX_TAGS => 36,
             "image" if files.len() < images::MAX_IMAGES => images::MAX_FILE_BYTES,
             _ => return Err((StatusCode::BAD_REQUEST, "invalid_fields")),
         };
         let mut bytes = Vec::new();
         while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
-            total += chunk.len();
-            if bytes.len() + chunk.len() > limit || total > images::MAX_REQUEST_BYTES {
+            if !api_policy::upload_chunk_fits(
+                bytes.len(),
+                total,
+                chunk.len(),
+                limit,
+                images::MAX_REQUEST_BYTES,
+            ) {
                 return Err((StatusCode::PAYLOAD_TOO_LARGE, "upload_size"));
             }
+            total += chunk.len();
             bytes.extend_from_slice(&chunk);
         }
         if name == "image" {
@@ -167,13 +249,19 @@ async fn upload(
                 .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_fields"))?;
             if name == "alt" {
                 alts.push(value);
+            } else if name == "tag" {
+                tags.push(
+                    value
+                        .parse()
+                        .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_tags"))?,
+                );
             } else {
                 fields.insert(name, value);
             }
         }
     }
 
-    if files.is_empty() || files.len() != alts.len() {
+    if !api_policy::image_fields_complete(files.len(), alts.len()) {
         return Err((StatusCode::BAD_REQUEST, "invalid_fields"));
     }
     let body = fields.get("body").map_or("", |value| value.trim());
@@ -195,13 +283,18 @@ async fn upload(
     })?;
     let images = images.map_err(|error| (StatusCode::BAD_REQUEST, error))?;
 
-    let id = posts::create(&app.pool, &operator, body, language, images)
-        .await
-        .map_err(|error| {
+    let id = match posts::create(&app.pool, &identity, body, language, images, tags).await {
+        Ok(id) => id,
+        Err(posts::CreateError::Forbidden) => return Err((StatusCode::FORBIDDEN, "forbidden")),
+        Err(posts::CreateError::Limit) => {
+            return Err((StatusCode::TOO_MANY_REQUESTS, "daily_limit"));
+        }
+        Err(posts::CreateError::Tags) => return Err((StatusCode::BAD_REQUEST, "invalid_tags")),
+        Err(posts::CreateError::Database(error)) => {
             tracing::error!(%error, "Post creation failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed")
-        })?
-        .ok_or((StatusCode::TOO_MANY_REQUESTS, "daily_limit"))?;
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"));
+        }
+    };
     drop(permit);
     Ok((StatusCode::CREATED, Json(CreatedPost { id })))
 }
@@ -218,19 +311,7 @@ async fn image(
     State(server): State<Server>,
     Path((id, variant)): Path<(Uuid, String)>,
 ) -> Response {
-    let thumbnail = match variant.as_str() {
-        "thumb.jpg" => true,
-        "full.jpg" => false,
-        _ => return StatusCode::NOT_FOUND.into_response(),
-    };
-    let result = sqlx::query_scalar::<_, Vec<u8>>(
-        "SELECT CASE WHEN $2 THEN thumbnail ELSE jpeg END FROM post_images WHERE id = $1",
-    )
-    .bind(id)
-    .bind(thumbnail)
-    .fetch_optional(&server.app.pool)
-    .await;
-
+    let result = posts::public_image(&server.app.pool, id, &variant).await;
     match result {
         Ok(Some(jpeg)) => (
             [
@@ -242,9 +323,6 @@ async fn image(
         )
             .into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(%error, "Image lookup failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

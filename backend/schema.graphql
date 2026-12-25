@@ -1,3 +1,17 @@
+type Account {
+	status: AccountStatus!
+	profile: Profile
+	defaultLanguage: String
+}
+
+enum AccountStatus {
+	UNREGISTERED
+	MEMBER
+	ADMIN
+	RESTRICTED
+	WITHDRAWN
+}
+
 """
 A datetime with timezone offset.
 
@@ -8,8 +22,25 @@ format, but it is always normalized to the UTC (Z) offset, e.g.
 """
 scalar DateTime
 
+type Inquiry {
+	id: UUID!
+	replyTo: String!
+	body: String!
+	createdAt: DateTime!
+}
+
 type Mutation {
 	deletePost(id: UUID!): Boolean!
+	setPostTags(id: UUID!, tags: [UUID!]!): Boolean!
+	register(userId: String!, displayName: String!): Profile!
+	updateProfile(displayName: String!, defaultLanguage: String): Profile!
+	withdraw: Boolean!
+	reportPost(id: UUID!, reason: String!): Boolean!
+	hidePost(id: UUID!): Boolean!
+	dismissReport(id: UUID!): Boolean!
+	saveTag(id: UUID, nameJa: String!, nameEn: String!): Tag!
+	sendInquiry(replyTo: String!, body: String!): Boolean!
+	closeInquiry(id: UUID!): Boolean!
 }
 
 type Post {
@@ -18,6 +49,8 @@ type Post {
 	language: String!
 	createdAt: DateTime!
 	images: [PostImage!]!
+	author: Profile
+	tags: [Tag!]!
 }
 
 type PostImage {
@@ -32,10 +65,33 @@ type PostPage {
 	nextCursor: String
 }
 
+type Profile {
+	userId: String!
+	displayName: String!
+}
+
 type Query {
-	posts(after: String): PostPage!
+	posts(after: String, author: String): PostPage!
 	post(id: UUID!): Post
-	operator: Boolean!
+	account: Account
+	profile(userId: String!): Profile
+	tags: [Tag!]!
+	reports: [Report!]!
+	inquiries: [Inquiry!]!
+}
+
+type Report {
+	id: UUID!
+	postId: UUID!
+	postBody: String!
+	reason: String!
+	createdAt: DateTime!
+}
+
+type Tag {
+	id: UUID!
+	nameJa: String!
+	nameEn: String!
 }
 
 """

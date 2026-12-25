@@ -1,23 +1,46 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const origin = process.env.SMOKE_ORIGIN ?? "http://127.0.0.1:3000";
-const token = process.env.LOCAL_OPERATOR_TOKEN;
-assert.ok(token, "Set LOCAL_OPERATOR_TOKEN before running against a fresh development database.");
+const apiOrigin = process.env.API_ORIGIN ?? "http://127.0.0.1:4000";
+const member = process.env.LOCAL_TEST_MEMBER_TOKEN;
+const other = process.env.LOCAL_TEST_OTHER_TOKEN;
+const admin = process.env.LOCAL_TEST_ADMIN_TOKEN;
+assert.ok(member && other && admin && process.env.DATABASE_URL, "Set the test tokens and DATABASE_URL for a fresh test database.");
+
+function sql(statement) {
+  return execFileSync(process.env.SMOKE_PSQL ?? "psql", [
+    "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", statement,
+  ], {
+    encoding: "utf8",
+    env: { ...process.env, PGDATABASE: process.env.DATABASE_URL },
+  }).trim();
+}
+
+sql(`INSERT INTO identities (firebase_uid, kind, enabled) VALUES ('local-test-admin', 'admin', true);
+     INSERT INTO daily_posts (owner_uid, day, count)
+     VALUES ('local-test-member', (now() AT TIME ZONE 'UTC')::date - 1, 20)`);
 
 const png = new Blob(
   [Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAH3RFWHRDb21tZW50AGkxOG4tb29wcy10ZXN0LW1ldGFkYXRhIHW/HAAAAAxJREFUeJxj+M/AAAADAQEAyf6S7wAAAABJRU5ErkJggg==", "base64")],
   { type: "image/png" },
 );
-const authorization = { authorization: `Bearer ${token}` };
+const bearer = (token) => ({ authorization: `Bearer ${token}` });
+const authorization = bearer(member);
+const otherAuthorization = bearer(other);
+const adminAuthorization = bearer(admin);
+const forbidden = (result) => assert.equal(result.errors?.[0].message, "forbidden");
 const graphql = (query, variables, headers = {}) => fetch(`${origin}/api/graphql`, {
   method: "POST", headers: { "content-type": "application/json", ...headers },
   body: JSON.stringify({ query, variables }),
 }).then((response) => response.json());
 
-function publish(body, headers = authorization, image = png) {
+function publish(body, headers = authorization, image = png, tags = []) {
   const data = new FormData();
   data.append("body", body);
   data.append("language", "en");
+  for (const tag of tags) data.append("tag", tag);
   data.append("image", image, "screenshot.png");
   data.append("alt", "First screenshot");
   if (body === "Case 1: a date shown in the wrong format") {
@@ -32,15 +55,79 @@ const remove = "mutation($id: UUID!) { deletePost(id: $id) }";
 const ids = [];
 
 try {
-  assert.equal((await graphql("{ operator }")).data.operator, false);
-  assert.equal((await graphql("{ operator }", {}, authorization)).data.operator, true);
+  const documented = readFileSync(new URL("../docs/implementation/api-properties.md", import.meta.url), "utf8");
+  const schemaFields = await graphql("{ __schema { queryType { fields { name } } mutationType { fields { name } } } }");
+  const documentedOperations = [...documented.matchAll(/^\| `([a-z][A-Za-z]*)` \|/gm)].map((item) => item[1]).sort();
+  const actualOperations = Object.values(schemaFields.data.__schema)
+    .flatMap((type) => type.fields.map(({ name }) => name)).sort();
+  assert.deepEqual(documentedOperations, actualOperations, "Every GraphQL operation has a reviewable property entry.");
+
+  const health = await fetch(`${apiOrigin}/health`);
+  assert.equal(health.status, 204);
+  assert.equal(await health.text(), "");
+  assert.equal((await fetch(`${origin}/api/health`)).status, 404);
+  const expensiveQuery = `{ ${[0, 1, 2].map((index) => `tags${index}: tags { id }`).join(" ")} }`;
+  assert.ok((await graphql(expensiveQuery)).errors?.length);
+  const oversizedGraphQL = await fetch(`${origin}/api/graphql`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: "{ account { status } }" + " ".repeat(16_384) }),
+  });
+  assert.equal(oversizedGraphQL.status, 413);
+
+  const access = "{ account { status profile { userId displayName } defaultLanguage } }";
+  const register = "mutation($id:String!,$name:String!){register(userId:$id,displayName:$name){userId displayName}}";
+  const details = { id: "MiXeD_ID", name: "Writer" };
+  assert.equal((await graphql(access)).data.account, null);
+  assert.equal((await graphql(access, {}, authorization)).data.account.status, "UNREGISTERED");
+  assert.deepEqual((await graphql(access, {}, adminAuthorization)).data.account,
+    { status: "ADMIN", profile: null, defaultLanguage: null });
+  forbidden(await graphql(register, details));
+  assert.equal((await graphql(register, { id: "ADMIN", name: "Reserved" }, authorization)).errors[0].message, "invalid_user_id");
+  assert.equal((await graphql(register, { id: "名_前", name: "Invalid ID" }, authorization)).errors[0].message, "invalid_user_id");
+  forbidden(await graphql(register, details, adminAuthorization));
+  assert.equal((await publish("Before registration")).status, 403);
+  assert.equal((await publish("Admin post", adminAuthorization)).status, 403);
+
+  const registrations = await Promise.all([
+    graphql(register, details, authorization),
+    graphql(register, { id: "mixed_id", name: "Another writer" }, otherAuthorization),
+  ]);
+  const registered = registrations.findIndex((result) => result.data?.register);
+  assert.ok(registered >= 0);
+  assert.equal(registrations[registered].data.register.userId, "mixed_id");
+  assert.equal(registrations[1 - registered].errors[0].message, "user_id_taken");
+  const remainingHeaders = registered === 0 ? otherAuthorization : authorization;
+  const remainingId = registered === 0 ? "second-user" : "first-user";
+  assert.equal((await graphql(register, { id: remainingId, name: "Another writer" }, remainingHeaders)).data.register.userId, remainingId);
+  const ownerId = registered === 0 ? "mixed_id" : "first-user";
+  const settings = await graphql('mutation { updateProfile(displayName: "Updated writer", defaultLanguage: "ja") { displayName } }', {}, authorization);
+  assert.equal(settings.data.updateProfile.displayName, "Updated writer");
+  assert.equal((await graphql(access, {}, authorization)).data.account.defaultLanguage, "ja");
+  const profileRead = "query($id:String!){profile(userId:$id){userId displayName}}";
+  const caseInsensitive = await graphql(profileRead, { id: ownerId.toUpperCase() });
+  assert.deepEqual(caseInsensitive.data.profile, { userId: ownerId, displayName: "Updated writer" });
+  assert.equal((await graphql(profileRead, { id: "_no" })).data.profile, null);
+  const update = 'mutation($language:String){updateProfile(displayName:"Updated writer", defaultLanguage:$language){userId}}';
+  forbidden(await graphql(update, { language: null }, adminAuthorization));
+  assert.equal((await graphql(update, { language: "fr" }, authorization)).errors[0].message, "invalid_language");
+  assert.equal((await graphql(access, {}, authorization)).data.account.defaultLanguage, "ja");
+  assert.equal((await graphql(update, { language: null }, authorization)).data.updateProfile.userId, ownerId);
+  assert.equal((await graphql(access, {}, authorization)).data.account.defaultLanguage, null);
+  const adminRead = "{ reports { id } }";
+  forbidden(await graphql(adminRead, {}, authorization));
+  assert.deepEqual((await graphql(adminRead, {}, adminAuthorization)).data.reports, []);
+
+  const firstTag = (await graphql("{ tags { id } }")).data.tags[0].id;
+  const badTag = "00000000-0000-4000-8000-000000000001";
+  assert.equal((await publish("Unknown tag", authorization, png, [badTag])).status, 400);
   assert.equal((await publish("Anonymous post", {})).status, 403);
   assert.equal((await publish("Invalid image", authorization, new Blob(["not an image"]))).status, 400);
   assert.equal((await publish("👩‍💻".repeat(1001))).status, 400);
 
   for (let number = 1; number < 20; number += 1) {
     const body = number === 1 ? "Case 1: a date shown in the wrong format" : `Case ${number}`;
-    const response = await publish(body);
+    const response = await publish(body, authorization, png, number === 1 ? [firstTag] : []);
     assert.equal(response.status, 201, await response.clone().text());
     ids.push((await response.json()).id);
   }
@@ -64,6 +151,9 @@ try {
   const jpeg = Buffer.from(await imageResponse.arrayBuffer());
   assert.equal(jpeg.readUInt16BE(0), 0xffd8);
   assert.equal(jpeg.includes("i18n-oops-test-metadata"), false);
+  assert.equal(imageResponse.headers.get("x-content-type-options"), "nosniff");
+  assert.equal((await fetch(imageUrl.replace("full.jpg", "thumb.jpg"))).headers.get("content-type"), "image/jpeg");
+  assert.equal((await fetch(imageUrl.replace("full.jpg", "other.jpg"))).status, 404);
 
   const list = "query($after: String) { posts(after: $after) { nextCursor items { id } } }";
   const first = (await graphql(list)).data.posts;
@@ -71,6 +161,12 @@ try {
   assert.equal(first.items.length, 12);
   assert.equal(second.items.length, 8);
   assert.equal(new Set([...first.items, ...second.items].map((item) => item.id)).size, 20);
+  assert.equal(second.nextCursor, null);
+  assert.equal((await graphql(list, { after: "bad-cursor" })).errors[0].message, "invalid_cursor");
+  const byAuthor = "query($author:String!){posts(author:$author){items{id author{userId}}}}";
+  assert.ok((await graphql(byAuthor, { author: ownerId.toUpperCase() })).data.posts.items
+    .every((item) => item.author.userId === ownerId));
+  assert.deepEqual((await graphql(byAuthor, { author: "missing-user" })).data.posts.items, []);
 
   for (const locale of ["ja", "en"]) {
     const page = await fetch(`${origin}/${locale}/posts/${id}`, { headers: { "user-agent": "Twitterbot/1.0" } });
@@ -84,13 +180,122 @@ try {
     assert.ok(html.includes("x.com/intent/tweet"));
   }
   assert.equal((await fetch(`${origin}/posts/${id}`, { redirect: "manual" })).status, 308);
-  assert.equal((await graphql(remove, { id })).errors[0].message, "forbidden");
+  forbidden(await graphql(remove, { id }));
+  forbidden(await graphql(remove, { id }, adminAuthorization));
+  assert.equal((await graphql(remove, { id }, otherAuthorization)).data.deletePost, false);
+  const tagged = await graphql("query($id:UUID!){post(id:$id){author{userId} tags{id}}}", { id });
+  assert.equal(tagged.data.post.author.userId, ownerId);
+  assert.deepEqual(tagged.data.post.tags, [{ id: firstTag }]);
+  const editTags = "mutation($id:UUID!,$tags:[UUID!]!){setPostTags(id:$id,tags:$tags)}";
+  const readTags = "query($id:UUID!){post(id:$id){tags{id}}}";
+  forbidden(await graphql(editTags, { id, tags: [] }));
+  forbidden(await graphql(editTags, { id, tags: [] }, adminAuthorization));
+  assert.equal((await graphql(editTags, { id, tags: [] }, otherAuthorization)).data.setPostTags, false);
+  assert.equal((await graphql(editTags, { id, tags: [badTag] }, authorization)).errors[0].message, "invalid_tags");
+  assert.deepEqual((await graphql(readTags, { id })).data.post.tags, [{ id: firstTag }]);
+  assert.equal((await graphql(editTags, { id, tags: [] }, authorization)).data.setPostTags, true);
+  assert.deepEqual((await graphql(readTags, { id })).data.post.tags, []);
+  assert.equal((await graphql(editTags, { id, tags: [firstTag] }, authorization)).data.setPostTags, true);
+  const profilePage = await fetch(`${origin}/en/users/${ownerId}`);
+  assert.equal(profilePage.status, 200);
+  assert.ok((await profilePage.text()).includes("Updated writer"));
+  assert.equal((await fetch(`${origin}/users/${ownerId}`, { redirect: "manual" })).status, 308);
+  assert.equal((await fetch(`${origin}/admin`, { redirect: "manual" })).status, 308);
+  assert.match(await (await fetch(`${origin}/ja/admin`)).text(), /管理ログイン/);
+
+  const hide = "mutation($id: UUID!) { hidePost(id: $id) }";
+  forbidden(await graphql(hide, { id }, otherAuthorization));
+  const report = 'mutation($id: UUID!){ reportPost(id:$id, reason:"Review requested") }';
+  forbidden(await graphql(report, { id }));
+  assert.equal((await graphql(report, { id }, otherAuthorization)).data.reportPost, true);
+  assert.equal((await graphql(report, { id }, otherAuthorization)).data.reportPost, true);
+  assert.equal((await graphql(adminRead, {}, adminAuthorization)).data.reports.length, 1);
+  const duplicatePost = ids[1];
+  assert.equal((await graphql(report, { id: duplicatePost }, otherAuthorization)).data.reportPost, true);
+  const reportList = "{ reports { id postId } }";
+  const dismissId = (await graphql(reportList, {}, adminAuthorization)).data.reports.find((item) => item.postId === duplicatePost).id;
+  const dismiss = "mutation($id:UUID!){dismissReport(id:$id)}";
+  forbidden(await graphql(dismiss, { id: dismissId }, authorization));
+  assert.equal((await graphql(dismiss, { id: dismissId }, adminAuthorization)).data.dismissReport, true);
+  assert.equal((await graphql(dismiss, { id: dismissId }, adminAuthorization)).data.dismissReport, false);
+  assert.ok((await graphql(query, { id: duplicatePost })).data.post);
+  assert.equal(sql("SELECT count(*) FROM moderation_actions WHERE action = 'dismiss_report'"), "1");
+
+  sql("UPDATE identities SET enabled = false WHERE firebase_uid = 'local-test-admin'");
+  forbidden(await graphql(adminRead, {}, adminAuthorization));
+  assert.deepEqual((await graphql(access, {}, adminAuthorization)).data.account,
+    { status: "RESTRICTED", profile: null, defaultLanguage: null });
+  forbidden(await graphql(hide, { id }, adminAuthorization));
+  forbidden(await graphql(register, details, adminAuthorization));
+  forbidden(await graphql(remove, { id }, adminAuthorization));
+  assert.equal((await publish("Revoked admin post", adminAuthorization)).status, 403);
+  sql("UPDATE identities SET enabled = true WHERE firebase_uid = 'local-test-admin'");
+
+  const send = "mutation($email:String!){sendInquiry(replyTo:$email,body:\"Please review this post\")}";
+  assert.equal((await graphql(send, { email: "invalid@example" })).errors[0].message, "invalid_inquiry");
+  const contact = await graphql(send, { email: "contact@example.com" });
+  assert.equal(contact.data.sendInquiry, true);
+  const inquiries = "{ inquiries { id replyTo } }";
+  forbidden(await graphql(inquiries, {}, authorization));
+  const inquiry = (await graphql(inquiries, {}, adminAuthorization)).data.inquiries[0];
+  assert.equal(inquiry.replyTo, "contact@example.com");
+  const close = "mutation($id:UUID!){closeInquiry(id:$id)}";
+  forbidden(await graphql(close, { id: inquiry.id }, authorization));
+  assert.equal((await graphql(close, { id: inquiry.id }, adminAuthorization)).data.closeInquiry, true);
+  assert.equal((await graphql(close, { id: inquiry.id }, adminAuthorization)).data.closeInquiry, false);
+  assert.deepEqual((await graphql(inquiries, {}, adminAuthorization)).data.inquiries, []);
+  sql("INSERT INTO inquiries (reply_to, body) SELECT 'quota@example.com', 'Test' FROM generate_series(1,58)");
+  const intake = await Promise.all([graphql(send, { email: "one@example.com" }), graphql(send, { email: "two@example.com" })]);
+  assert.deepEqual(intake.map((item) => item.data?.sendInquiry === true ? "accepted" : item.errors?.[0].message).sort(),
+    ["accepted", "inquiry_limit"]);
+  assert.equal(sql("SELECT count(*) FROM inquiries"), "60");
+
+  const saveTag = "mutation($id:UUID,$ja:String!,$en:String!){saveTag(id:$id,nameJa:$ja,nameEn:$en){id nameJa nameEn}}";
+  const comparison = { ja: "比較", en: "Comparison" };
+  forbidden(await graphql(saveTag, comparison, authorization));
+  const inserted = (await graphql(saveTag, comparison, adminAuthorization)).data.saveTag;
+  assert.equal((await graphql(saveTag, comparison, adminAuthorization)).errors[0].message, "tag_exists");
+  const updated = (await graphql(saveTag, { id: inserted.id, ja: "比較例", en: "Comparisons" }, adminAuthorization)).data.saveTag;
+  assert.deepEqual(updated, { id: inserted.id, nameJa: "比較例", nameEn: "Comparisons" });
+  assert.equal((await graphql(saveTag, { id: badTag, ...comparison }, adminAuthorization)).errors[0].message, "invalid_tag");
+  sql("INSERT INTO tags (name_ja, name_en) SELECT 'テスト' || n, 'Test ' || n FROM generate_series(1,92) n");
+  const catalog = await Promise.all([
+    graphql(saveTag, { ja: "上限1", en: "Limit 1" }, adminAuthorization),
+    graphql(saveTag, { ja: "上限2", en: "Limit 2" }, adminAuthorization),
+  ]);
+  assert.deepEqual(catalog.map((item) => item.data?.saveTag ? "accepted" : item.errors?.[0].message).sort(),
+    ["accepted", "tag_limit"]);
+  assert.equal((await graphql("{ tags { id } }")).data.tags.length, 100);
+  assert.equal((await graphql(hide, { id }, adminAuthorization)).data.hidePost, true);
+  assert.equal((await graphql(hide, { id }, adminAuthorization)).data.hidePost, false);
+  assert.equal((await graphql(report, { id }, otherAuthorization)).data.reportPost, false);
+  assert.equal((await graphql(query, { id })).data.post, null);
+  assert.ok((await graphql(byAuthor, { author: ownerId })).data.posts.items.every((item) => item.id !== id));
+  assert.equal((await fetch(imageUrl)).status, 404);
+  assert.equal((await fetch(`${origin}/en/posts/${id}`)).status, 404);
+  assert.equal(sql("SELECT count(*) FROM moderation_actions WHERE actor_uid = 'local-test-admin' AND action = 'hide'"), "1");
+  assert.deepEqual((await graphql(adminRead, {}, adminAuthorization)).data.reports, []);
+  assert.equal(sql(`SELECT count(*) FROM posts WHERE id = '${id}' AND hidden_at IS NOT NULL`), "1");
+  assert.equal((await graphql(editTags, { id, tags: [] }, authorization)).data.setPostTags, false);
+  assert.equal(sql(`SELECT tag_id FROM post_tags WHERE post_id = '${id}'`), firstTag);
   assert.equal((await graphql(remove, { id }, authorization)).data.deletePost, true);
   assert.equal((await graphql(query, { id })).data.post, null);
   assert.equal((await fetch(imageUrl)).status, 404);
   assert.equal((await fetch(`${origin}/en/posts/${id}`)).status, 404);
   assert.equal((await publish("Deleting did not reset the limit")).status, 429);
-  console.log("Post publishing, authorization, image delivery, SSR metadata, pagination, quota, and deletion passed.");
+  const another = await publish("Second account still has quota", otherAuthorization);
+  assert.equal(another.status, 201);
+  const otherId = (await another.json()).id;
+  forbidden(await graphql("mutation{withdraw}"));
+  forbidden(await graphql("mutation{withdraw}", {}, adminAuthorization));
+  assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
+  assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
+  assert.equal((await graphql(profileRead, { id: remainingHeaders === otherAuthorization ? remainingId : "mixed_id" })).data.profile, null);
+  assert.equal((await graphql(query, { id: otherId })).data.post, null);
+  assert.equal((await graphql(access, {}, otherAuthorization)).data.account.status, "WITHDRAWN");
+  forbidden(await graphql(register, { id: "retry-signup", name: "Retry" }, otherAuthorization));
+
+  console.log("Registration, account separation, moderation, inquiry, tags, profiles, quota, withdrawal, images and SSR passed.");
 } finally {
   for (const id of ids) await graphql(remove, { id }, authorization);
 }

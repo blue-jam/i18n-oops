@@ -15,8 +15,9 @@ pub struct Auth {
     project: String,
     client: reqwest::Client,
     keys: Mutex<Option<KeyCache>>,
+    web_api_key: String,
     #[cfg(debug_assertions)]
-    pub local_token: Option<String>,
+    pub test_tokens: Vec<(&'static str, String)>,
 }
 
 struct KeyCache {
@@ -39,16 +40,17 @@ struct FirebaseClaims {
 }
 
 impl Auth {
-    pub fn new(project: String) -> anyhow::Result<Self> {
+    pub fn new(project: String, web_api_key: String) -> anyhow::Result<Self> {
         Ok(Self {
             project,
+            web_api_key,
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(5))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()?,
             keys: Mutex::new(None),
             #[cfg(debug_assertions)]
-            local_token: None,
+            test_tokens: Vec::new(),
         })
     }
 
@@ -92,12 +94,13 @@ impl Auth {
         Ok(selected)
     }
 
-    pub async fn uid(&self, token: &str) -> Option<String> {
+    pub async fn uid(&self, token: &str) -> Option<(String, u64)> {
+        let now = Self::now()?;
         #[cfg(debug_assertions)]
-        if self.local_token.as_ref().is_some_and(|secret| {
+        if let Some((uid, _)) = self.test_tokens.iter().find(|(_, secret)| {
             secret.len() == token.len() && openssl::memcmp::eq(secret.as_bytes(), token.as_bytes())
         }) {
-            return Some("local-operator".into());
+            return Some(((*uid).into(), now));
         }
 
         if self.project.is_empty() {
@@ -128,9 +131,9 @@ impl Auth {
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         validation.leeway = 0;
         let claims = decode::<Claims>(token, &key, &validation).ok()?.claims;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
         if claims.sub.is_empty()
             || claims.sub.chars().count() > 128
+            || claims.sub.contains('\0')
             || claims.iat > now
             || claims.auth_time > claims.iat
             || claims.firebase.sign_in_provider != "google.com"
@@ -138,6 +141,51 @@ impl Auth {
         {
             return None;
         }
-        Some(claims.sub)
+        Some((claims.sub, claims.auth_time))
+    }
+
+    pub fn now() -> Option<u64> {
+        Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs())
+    }
+
+    pub fn withdrawal_available(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if !self.test_tokens.is_empty() {
+            return true;
+        }
+        !self.web_api_key.is_empty()
+    }
+
+    pub async fn delete_user(&self, token: &str) -> bool {
+        #[cfg(debug_assertions)]
+        if self.test_tokens.iter().any(|(_, secret)| secret == token) {
+            return true;
+        }
+        if self.web_api_key.is_empty() {
+            return false;
+        }
+        let result = self
+            .client
+            .post("https://identitytoolkit.googleapis.com/v1/accounts:delete")
+            .query(&[("key", &self.web_api_key)])
+            .json(&[("idToken", token)].into_iter().collect::<HashMap<_, _>>())
+            .send()
+            .await;
+        let Ok(response) = result else { return false };
+        if response.status().is_success() {
+            return true;
+        }
+        #[derive(Deserialize)]
+        struct ErrorBody {
+            error: ErrorMessage,
+        }
+        #[derive(Deserialize)]
+        struct ErrorMessage {
+            message: String,
+        }
+        response
+            .json::<ErrorBody>()
+            .await
+            .is_ok_and(|body| body.error.message == "USER_NOT_FOUND")
     }
 }

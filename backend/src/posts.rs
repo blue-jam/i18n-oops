@@ -1,209 +1,220 @@
-use async_graphql::{Context, Error, Object, Result, SimpleObject};
-use serde::Deserialize;
-use sqlx::{PgPool, types::Json};
+use sqlx::PgPool;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
 
-use crate::{App, identity, images::StoredImage};
+use crate::{
+    api_policy::{self, RestrictedOperation},
+    identity::Identity,
+    images::StoredImage,
+    models::{Post, PostPage},
+    service_error::{Result, db_error},
+    store::posts as store,
+};
 
-#[derive(Clone, Deserialize, SimpleObject)]
-pub struct PostImage {
-    pub id: Uuid,
-    pub alt: String,
-    pub width: i32,
-    pub height: i32,
-}
+pub const MAX_TAGS: usize = 10;
 
-#[derive(Clone, SimpleObject, sqlx::FromRow)]
-#[graphql(complex)]
-pub struct Post {
-    pub id: Uuid,
-    pub body: String,
-    pub language: String,
-    pub created_at: OffsetDateTime,
-    #[graphql(skip)]
-    images: Json<Vec<PostImage>>,
-}
-
-#[async_graphql::ComplexObject]
-impl Post {
-    async fn images(&self) -> &[PostImage] {
-        &self.images
-    }
-}
-
-#[derive(SimpleObject)]
-struct PostPage {
-    items: Vec<Post>,
-    next_cursor: Option<String>,
-}
-
-pub struct Query;
-pub struct Mutation;
-
-fn db_error(error: sqlx::Error) -> Error {
-    tracing::error!(%error, "Database operation failed");
-    Error::new("database_unavailable")
-}
-
-const POST_FIELDS: &str = "p.id, p.body, p.language, p.created_at,
-     COALESCE((SELECT jsonb_agg(jsonb_build_object(
-         'id', i.id, 'alt', i.alt, 'width', i.width, 'height', i.height
-     ) ORDER BY i.position) FROM post_images i WHERE i.post_id = p.id), '[]') AS images";
-
-#[Object]
-impl Query {
-    #[graphql(complexity = "12 * child_complexity + 1")]
-    async fn posts(&self, ctx: &Context<'_>, after: Option<String>) -> Result<PostPage> {
-        let app = ctx.data::<App>()?;
-        let (date, id) = if let Some(after) = after {
-            let (date, id) = after.split_once('|').ok_or("invalid_cursor")?;
-            (
-                Some(OffsetDateTime::parse(date, &Rfc3339).map_err(|_| "invalid_cursor")?),
-                Some(id.parse::<Uuid>().map_err(|_| "invalid_cursor")?),
-            )
-        } else {
-            (None, None)
-        };
-
-        let query = format!(
-            "SELECT {POST_FIELDS} FROM posts p
-             WHERE $1::timestamptz IS NULL OR (p.created_at, p.id) < ($1, $2::uuid)
-             ORDER BY p.created_at DESC, p.id DESC LIMIT 13"
-        );
-        let mut items = sqlx::query_as::<_, Post>(&query)
-            .bind(date)
-            .bind(id)
-            .fetch_all(&app.pool)
-            .await
-            .map_err(db_error)?;
-
-        let has_more = items.len() > 12;
-        items.truncate(12);
-        let next_cursor = items.last().filter(|_| has_more).map(|item| {
-            format!(
-                "{}|{}",
-                item.created_at
-                    .format(&Rfc3339)
-                    .expect("Post creation dates fit RFC 3339"),
-                item.id
-            )
-        });
-        Ok(PostPage { items, next_cursor })
-    }
-
-    async fn post(&self, ctx: &Context<'_>, id: Uuid) -> Result<Option<Post>> {
-        let app = ctx.data::<App>()?;
-        let query = format!("SELECT {POST_FIELDS} FROM posts p WHERE p.id = $1");
-        sqlx::query_as::<_, Post>(&query)
-            .bind(id)
-            .fetch_optional(&app.pool)
-            .await
-            .map_err(db_error)
-    }
-
-    async fn operator(&self, ctx: &Context<'_>) -> bool {
-        ctx.data_opt::<identity::Operator>().is_some()
-    }
-}
-
-#[Object]
-impl Mutation {
-    async fn delete_post(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {
-        let app = ctx.data::<App>()?;
-        let operator = ctx.data_opt::<identity::Operator>().ok_or("forbidden")?;
-        let result = sqlx::query(
-            "DELETE FROM posts WHERE id = $1 AND owner_uid = $2
-             AND EXISTS (SELECT 1 FROM operators WHERE firebase_uid = $2 AND enabled)",
-        )
-        .bind(id)
-        .bind(&operator.0)
-        .execute(&app.pool)
+pub async fn list(pool: &PgPool, after: Option<&str>, author: Option<&str>) -> Result<PostPage> {
+    let before = after.map(parse_cursor).transpose()?;
+    let author = author.map(str::to_ascii_lowercase);
+    let mut items = store::list(pool, before, author.as_deref())
         .await
         .map_err(db_error)?;
-        Ok(result.rows_affected() == 1)
+    items.retain(|item| {
+        api_policy::listed_post_visible(
+            item.hidden,
+            author.as_deref(),
+            item.author.as_ref().map(|author| author.user_id.as_str()),
+        )
+    });
+    let (length, has_more) = api_policy::page_size(items.len());
+    items.truncate(length);
+    let next_cursor = items.last().filter(|_| has_more).map(|item| {
+        format!(
+            "{}|{}",
+            item.created_at
+                .format(&Rfc3339)
+                .expect("Post creation dates fit RFC 3339"),
+            item.id
+        )
+    });
+    Ok(PostPage { items, next_cursor })
+}
+
+fn parse_cursor(value: &str) -> Result<(OffsetDateTime, Uuid)> {
+    let (date, id) = value.split_once('|').ok_or("invalid_cursor")?;
+    Ok((
+        OffsetDateTime::parse(date, &Rfc3339).map_err(|_| "invalid_cursor")?,
+        id.parse().map_err(|_| "invalid_cursor")?,
+    ))
+}
+
+pub async fn public_post(pool: &PgPool, id: Uuid) -> Result<Option<Post>> {
+    Ok(store::public_post(pool, id)
+        .await
+        .map_err(db_error)?
+        .filter(|post| api_policy::public_post_visible(post.hidden)))
+}
+
+pub async fn public_image(pool: &PgPool, id: Uuid, variant: &str) -> Result<Option<Vec<u8>>> {
+    let Some(thumbnail) = api_policy::image_variant(variant) else {
+        return Ok(None);
+    };
+    Ok(store::public_image(pool, id, thumbnail)
+        .await
+        .map_err(db_error)?
+        .and_then(|(image, hidden)| api_policy::public_post_visible(hidden).then_some(image)))
+}
+
+pub async fn delete_post(pool: &PgPool, identity: &Identity, id: Uuid) -> Result<bool> {
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    identity
+        .lock_role(&mut tx, RestrictedOperation::DeletePost)
+        .await?;
+    let Some((owner, hidden)) = store::lock_owner(&mut tx, id, &identity.uid, true)
+        .await
+        .map_err(db_error)?
+    else {
+        return Ok(false);
+    };
+    if !api_policy::owner_can_change_post(&identity.uid, &owner, hidden, true) {
+        return Ok(false);
+    }
+    store::delete_owned(&mut tx, id, &identity.uid)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(true)
+}
+
+pub async fn set_post_tags(
+    pool: &PgPool,
+    identity: &Identity,
+    id: Uuid,
+    tags: Vec<Uuid>,
+) -> Result<bool> {
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    identity
+        .lock_role(&mut tx, RestrictedOperation::SetPostTags)
+        .await?;
+    let Some((owner, hidden)) = store::lock_owner(&mut tx, id, &identity.uid, false)
+        .await
+        .map_err(db_error)?
+    else {
+        return Ok(false);
+    };
+    if !api_policy::owner_can_change_post(&identity.uid, &owner, hidden, false) {
+        return Ok(false);
+    }
+    let tags = normalize_tags(tags).ok_or("invalid_tags")?;
+    let inserted = store::replace_tags(&mut tx, id, &tags)
+        .await
+        .map_err(db_error)?;
+    if inserted != tags.len() as u64 {
+        return Err("invalid_tags".into());
+    }
+    tx.commit().await.map_err(db_error)?;
+    Ok(true)
+}
+
+fn normalize_tags(mut tags: Vec<Uuid>) -> Option<Vec<Uuid>> {
+    if !api_policy::tag_selection_allowed(tags.len()) {
+        return None;
+    }
+    tags.sort_unstable();
+    tags.dedup();
+    Some(tags)
+}
+
+pub enum CreateError {
+    Forbidden,
+    Limit,
+    Tags,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for CreateError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
     }
 }
 
-pub fn validate(body: &str, language: &str, alts: &[String]) -> Result<(), &'static str> {
-    if body.trim().is_empty() || body.len() > 16_384 || body.graphemes(true).count() > 1000 {
+pub fn validate(
+    body: &str,
+    language: &str,
+    alts: &[String],
+) -> std::result::Result<(), &'static str> {
+    if body.trim().is_empty()
+        || body.len() > 16_384
+        || !api_policy::text_within_limits(
+            body.len(),
+            body.graphemes(true).count(),
+            false,
+            false,
+            16_384,
+            1000,
+        )
+    {
         return Err("invalid_body");
     }
-    if !matches!(language, "ja" | "en") {
+    if !api_policy::supported_language(language) {
         return Err("invalid_language");
     }
-    if body.contains('\0')
-        || alts
-            .iter()
-            .any(|alt| alt.contains('\0') || alt.len() > 4096 || alt.graphemes(true).count() > 500)
-    {
-        return Err(if body.contains('\0') {
-            "invalid_body"
-        } else {
-            "invalid_alt"
-        });
+    if body.contains('\0') {
+        return Err("invalid_body");
+    }
+    if alts.iter().any(|alt| {
+        alt.len() > 4096
+            || !api_policy::text_within_limits(
+                alt.len(),
+                alt.graphemes(true).count(),
+                alt.contains('\0'),
+                true,
+                4096,
+                500,
+            )
+    }) {
+        return Err("invalid_alt");
     }
     Ok(())
 }
 
 pub async fn create(
     pool: &PgPool,
-    operator: &identity::Operator,
+    identity: &Identity,
     body: &str,
     language: &str,
     images: Vec<(String, StoredImage)>,
-) -> Result<Option<Uuid>, sqlx::Error> {
+    tags: Vec<Uuid>,
+) -> std::result::Result<Uuid, CreateError> {
     let mut tx = pool.begin().await?;
-    let exists = sqlx::query_scalar::<_, String>(
-        "SELECT firebase_uid FROM operators WHERE firebase_uid = $1 AND enabled FOR SHARE",
-    )
-    .bind(&operator.0)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if exists.is_none() {
-        return Ok(None);
+    if !identity
+        .holds_locked_role(&mut tx, RestrictedOperation::PublishPost)
+        .await?
+    {
+        return Err(CreateError::Forbidden);
     }
 
-    // A single upsert serializes concurrent writes. Deleting a post does not refund a slot.
-    let slot = sqlx::query_scalar::<_, i32>(
-        "INSERT INTO daily_posts (owner_uid, day, count)
-         VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
-         ON CONFLICT (owner_uid, day) DO UPDATE SET count = daily_posts.count + 1
-         WHERE daily_posts.count < (SELECT daily_post_limit FROM site_settings WHERE id)
-         RETURNING count",
-    )
-    .bind(&operator.0)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if slot.is_none() {
-        return Ok(None);
+    // The unique key serializes the first reservation. Later reservations use
+    // the locked counter. The transaction rolls back the slot on any failure.
+    let limit = store::daily_limit(&mut tx).await?;
+    let first = api_policy::next_daily_count(0, limit).ok_or(CreateError::Limit)?;
+    if !store::insert_first_slot(&mut tx, &identity.uid, first).await? {
+        let count = store::lock_daily_count(&mut tx, &identity.uid).await?;
+        let next = api_policy::next_daily_count(count, limit).ok_or(CreateError::Limit)?;
+        store::set_daily_count(&mut tx, &identity.uid, next).await?;
     }
 
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO posts (id, owner_uid, body, language) VALUES ($1, $2, $3, $4)")
-        .bind(id)
-        .bind(&operator.0)
-        .bind(body)
-        .bind(language)
-        .execute(&mut *tx)
-        .await?;
+    store::insert_post(&mut tx, id, &identity.uid, body, language).await?;
     for (position, (alt, image)) in images.into_iter().enumerate() {
-        sqlx::query(
-            "INSERT INTO post_images (id, post_id, position, alt, width, height, jpeg, thumbnail)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(id)
-        .bind(position as i16)
-        .bind(alt)
-        .bind(image.width)
-        .bind(image.height)
-        .bind(image.jpeg)
-        .bind(image.thumbnail)
-        .execute(&mut *tx)
-        .await?;
+        store::insert_image(&mut tx, id, position as i16, &alt, image).await?;
+    }
+    let tags = normalize_tags(tags).ok_or(CreateError::Tags)?;
+    let inserted = store::insert_tags(&mut tx, id, &tags).await?;
+    if inserted != tags.len() as u64 {
+        return Err(CreateError::Tags);
     }
     tx.commit().await?;
-    Ok(Some(id))
+    Ok(id)
 }

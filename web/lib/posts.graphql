@@ -3,16 +3,13 @@ fragment PostFields on Post {
   body
   language
   createdAt
-  images {
-    id
-    alt
-    width
-    height
-  }
+  images { id alt width height }
+  author { userId displayName }
+  tags { id nameJa nameEn }
 }
 
-query Feed($after: String) {
-  posts(after: $after) {
+query Feed($after: String, $author: String) {
+  posts(after: $after, author: $author) {
     items { ...PostFields }
     nextCursor
   }
@@ -22,10 +19,66 @@ query PostDetail($id: UUID!) {
   post(id: $id) { ...PostFields }
 }
 
-query OperatorAccess {
-  operator
+query AccountAccess {
+  account { status profile { userId displayName } defaultLanguage }
+}
+
+query PublicProfile($userId: String!) {
+  profile(userId: $userId) { userId displayName }
+}
+
+mutation Register($userId: String!, $displayName: String!) {
+  register(userId: $userId, displayName: $displayName) { userId }
+}
+
+mutation UpdateProfile($displayName: String!, $defaultLanguage: String) {
+  updateProfile(displayName: $displayName, defaultLanguage: $defaultLanguage) { userId }
+}
+
+mutation Withdraw {
+  withdraw
 }
 
 mutation DeletePost($id: UUID!) {
   deletePost(id: $id)
+}
+
+query BasicTags {
+  tags { id nameJa nameEn }
+}
+
+mutation SetPostTags($id: UUID!, $tags: [UUID!]!) {
+  setPostTags(id: $id, tags: $tags)
+}
+
+mutation SaveTag($id: UUID, $nameJa: String!, $nameEn: String!) {
+  saveTag(id: $id, nameJa: $nameJa, nameEn: $nameEn) { id }
+}
+
+mutation ReportPost($id: UUID!, $reason: String!) {
+  reportPost(id: $id, reason: $reason)
+}
+
+query OpenReports {
+  reports { id postId postBody reason }
+}
+
+mutation DismissReport($id: UUID!) {
+  dismissReport(id: $id)
+}
+
+mutation HidePost($id: UUID!) {
+  hidePost(id: $id)
+}
+
+query OpenInquiries {
+  inquiries { id replyTo body }
+}
+
+mutation SendInquiry($replyTo: String!, $body: String!) {
+  sendInquiry(replyTo: $replyTo, body: $body)
+}
+
+mutation CloseInquiry($id: UUID!) {
+  closeInquiry(id: $id)
 }

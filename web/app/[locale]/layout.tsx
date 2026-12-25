@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { accountMessages } from "@/lib/account-messages";
 import { isLocale, messages } from "@/lib/messages";
 import { siteOrigin } from "@/lib/urls";
 import "../globals.css";
@@ -31,6 +33,7 @@ export default async function LocaleLayout({ children, params }: Props) {
           <div className="shell footer-inner">
             <span className="wordmark"><span className="mark" aria-hidden="true">!</span> i18n Oops</span>
             <p>{messages[locale].about}</p>
+            <Link href={`/${locale}/contact`}>{accountMessages[locale].contact}</Link>
           </div>
         </footer>
       </body>

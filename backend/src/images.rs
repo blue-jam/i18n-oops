@@ -1,5 +1,7 @@
 use std::io::Cursor;
 
+use crate::api_policy;
+
 use image::{
     DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbImage,
     codecs::jpeg::JpegEncoder, imageops::FilterType,
@@ -8,7 +10,6 @@ use image::{
 pub const MAX_FILE_BYTES: usize = 10_000_000;
 pub const MAX_IMAGES: usize = 4;
 pub const MAX_REQUEST_BYTES: usize = MAX_FILE_BYTES * MAX_IMAGES + 128_000;
-const MAX_PIXELS: u64 = 24_000_000;
 const MAX_DIMENSION: u32 = 12_000;
 
 pub struct StoredImage {
@@ -37,7 +38,7 @@ pub fn prepare(bytes: &[u8]) -> Result<StoredImage, &'static str> {
 
     let mut decoder = reader.into_decoder().map_err(|_| "invalid_image")?;
     let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+    if !api_policy::image_dimensions_allowed(width, height) {
         return Err("image_dimensions");
     }
 

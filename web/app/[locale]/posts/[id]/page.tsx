@@ -3,13 +3,20 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Header } from "@/components/header";
+import { PostActions } from "@/components/post-actions";
 import { Share } from "@/components/share";
+import { PostGallery } from "@/components/post-gallery";
+import { TagList } from "@/components/tag-picker";
+import { reviewMessages } from "@/lib/review-messages";
 import { post } from "@/lib/api";
 import { isLocale, locales, messages } from "@/lib/messages";
-import { imagePath, postPath, siteOrigin, uuid } from "@/lib/urls";
+import { imagePath, postPath, siteOrigin, userPath, uuid } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
-type Props = { params: Promise<{ locale: string; id: string }> };
+type Props = {
+  params: Promise<{ locale: string; id: string }>;
+  searchParams: Promise<{ published?: string | string[]; updated?: string | string[] }>;
+};
 
 function excerpt(value: string, max: number) {
   const compact = value.replace(/\s+/gu, " ");
@@ -48,6 +55,8 @@ export default async function Detail(props: Props) {
   const { locale, item } = await details(props);
   const text = messages[locale];
   const url = new URL(postPath(locale, item.id), siteOrigin()).toString();
+  const { published, updated } = await props.searchParams;
+  const review = reviewMessages[locale];
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(item.createdAt));
 
   return (
@@ -55,20 +64,21 @@ export default async function Detail(props: Props) {
       <Header locale={locale} path={`/posts/${item.id}`} />
       <main id="content" className="shell detail">
         <Link className="back" href={`/${locale}`}><span aria-hidden="true">← </span>{text.feed}</Link>
+        {published === "1" && <p className="notice notice-success" role="status">{review.published}</p>}
+        {updated === "tags" && <p className="notice notice-success" role="status">{review.tagsSaved}</p>}
         <article className="post">
-          <time dateTime={item.createdAt}>{date}</time>
           <h1 className="sr-only" lang={item.language}>{excerpt(item.body, 55)}</h1>
-          <p className="post-body" lang={item.language} dir="auto">{item.body}</p>
-          <div className="gallery">
-            {item.images.map((image, index) => (
-              <a key={image.id} href={imagePath(image.id, "full")}
-                aria-label={`${text.openImage} ${index + 1}${image.alt ? ` · ${image.alt}` : ""}`}>
-                <img src={imagePath(image.id, "full")} alt={image.alt} width={image.width} height={image.height}
-                  loading={index === 0 ? "eager" : "lazy"} />
-              </a>
-            ))}
+          <PostGallery locale={locale} images={item.images} />
+          <div className="post-content">
+            <TagList locale={locale} tags={item.tags} />
+            <time dateTime={item.createdAt}>{date}</time>
+            <p className="post-body" lang={item.language} dir="auto">{item.body}</p>
+            {item.author && <Link className="back" href={userPath(locale, item.author.userId)}>
+              <bdi>{item.author.displayName}</bdi> <bdi>@{item.author.userId}</bdi>
+            </Link>}
+            <Share locale={locale} url={url} excerpt={excerpt(item.body, 118)} />
+            <PostActions locale={locale} id={item.id} author={item.author?.userId} />
           </div>
-          <Share locale={locale} url={url} excerpt={excerpt(item.body, 118)} />
         </article>
       </main>
     </>

@@ -52,12 +52,14 @@ jobs:
           git diff --exit-code -- lib/generated.ts
           npm run typecheck
           npm run build
-      - name: Exercise publishing and deletion
+      - name: Exercise public accounts, publishing and moderation
         env:
           DATABASE_URL: postgresql://i18n_oops:local_ci@127.0.0.1:5432/i18n_oops
         run: |
-          LOCAL_OPERATOR_TOKEN="$(openssl rand -hex 32)"
-          export LOCAL_OPERATOR_TOKEN
+          for role in MEMBER OTHER ADMIN; do
+            export "LOCAL_TEST_${role}_TOKEN=$(openssl rand -hex 32)"
+          done
+          export FIREBASE_PROJECT_ID=""
           backend/target/debug/i18n-oops-api > "${RUNNER_TEMP}/i18n-oops-api.log" 2>&1 &
           api_pid=$!
           (cd web && exec ./node_modules/.bin/next start --hostname 127.0.0.1) > "${RUNNER_TEMP}/i18n-oops-web.log" 2>&1 &
@@ -72,6 +74,27 @@ jobs:
           for log in "${RUNNER_TEMP}"/i18n-oops-*.log; do
             if test -f "$log"; then cat "$log"; fi
           done
+
+  verify-api-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Verify production business rules
+        env:
+          RUSTUP_TOOLCHAIN: "1.100.0"
+        run: |
+          version=0.2026.11.29.f823b28
+          archive="${RUNNER_TEMP}/verus.zip"
+          curl --fail --show-error --silent --location --retry 3 \
+            "https://github.com/verus-lang/verus/releases/download/release/${version}/verus-${version}-x86-linux.zip" \
+            --output "$archive"
+          echo "1cb9ec46bb68674a46697f1abb50b2471eda7bd91604cc5fca616821678acb16  $archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          "${RUNNER_TEMP}/verus-x86-linux/verus" --no-cheating --crate-type lib backend/src/api_policy.rs
 
   dependencies:
     runs-on: ubuntu-latest
