@@ -19,6 +19,8 @@
 
 ## 開発時の確認
 
+- 意味のある変更ごとにコミットする。独立した目的の変更は別々のコミットに分け、コミットメッセージに変更の意図を書く。
+
 - Rust 1.96.0で `cargo fmt --check` と `cargo clippy --locked --all-targets -- -D warnings` を実行する。Cargoの作業ディレクトリは `backend/`。スキーマはAPIを `--schema` で起動して `backend/schema.graphql` と照合する。
 - `web/` では `npm run typecheck` と `npm run build` を実行する。スキーマを変更した場合は `npm run codegen` で型を更新する。
 - 形式検証は PDD Kit 0.0.18（`~/.local/bin/pdd-kit`）と、同じ Verus 0.2026.11.29.f823b28、Rust 1.100.0 を使う。`backend/` が検証対象のクレート（`[package.metadata.verus]`）。`eval "$(pdd-kit tool env)"` のあと、リポジトリ直下で `node .github/pdd-kit/trust-gate.mjs verus --crate backend` を実行する。SPOT（`pdd_spot`）と反証（`pdd_refute`）は `api_policy.rs` 末尾の `spots` モジュールにある。1PasswordのFIFO（`.env`、`web/.env.local`）があるとコピーに失敗するため、除外した複製で実行する。
