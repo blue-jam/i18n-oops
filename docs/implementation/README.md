@@ -5,8 +5,9 @@
 ## P0 — 形式検証の試作
 
 - [x] 翻訳依頼の状態遷移をRust / VerusとLeanで検証し、PostgreSQLで実装との照合と競合試験を行う。Rattle版の試作とAnTTによる仕様の照合も実施済み。
-- [ ] x86-64 LinuxでRattleコンパイラによる実装と契約の照合を行い、必要に応じて候補を再評価する。現時点の第一候補はRust + PDD Kit / Verus。
 - [ ] 形式検証を適用する範囲と、認証・DB・HTTPなど外部との境界を確定する。翻訳の本番実装はR3で扱う。
+
+Rattleの評価は試作とAnTTによる仕様の照合で終了する。x86-64 LinuxでのRattleコンパイラによる実装と契約の照合は見送り、Rust + PDD Kit / Verusで進める。
 
 ## R1 — 初回公開
 
