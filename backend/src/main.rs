@@ -1,5 +1,4 @@
 mod accounts;
-mod api_policy;
 mod auth;
 mod graphql;
 mod identity;
@@ -10,6 +9,8 @@ mod moderation;
 mod posts;
 mod service_error;
 mod store;
+
+use i18n_oops_api::api_policy;
 
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
@@ -221,12 +222,15 @@ async fn upload(
     let mut total = 0;
     while let Some(mut field) = multipart.next_field().await.map_err(multipart_error)? {
         let name = field.name().unwrap_or_default().to_owned();
-        let limit = match name.as_str() {
-            "body" | "language" if !fields.contains_key(&name) => 16_384,
-            "alt" if alts.len() < images::MAX_IMAGES => 4096,
-            "tag" if tags.len() < posts::MAX_TAGS => 36,
-            "image" if files.len() < images::MAX_IMAGES => images::MAX_FILE_BYTES,
-            _ => return Err((StatusCode::BAD_REQUEST, "invalid_fields")),
+        let Some((kind, limit)) = api_policy::next_upload_field(
+            &name,
+            fields.contains_key("body"),
+            fields.contains_key("language"),
+            files.len(),
+            alts.len(),
+            tags.len(),
+        ) else {
+            return Err((StatusCode::BAD_REQUEST, "invalid_fields"));
         };
         let mut bytes = Vec::new();
         while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
@@ -242,20 +246,24 @@ async fn upload(
             total += chunk.len();
             bytes.extend_from_slice(&chunk);
         }
-        if name == "image" {
-            files.push(bytes);
-        } else {
-            let value = String::from_utf8(bytes)
-                .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_fields"))?;
-            if name == "alt" {
-                alts.push(value);
-            } else if name == "tag" {
+        match kind {
+            api_policy::UploadField::Image => files.push(bytes),
+            api_policy::UploadField::Alt => alts.push(
+                String::from_utf8(bytes)
+                    .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_fields"))?,
+            ),
+            api_policy::UploadField::Tag => {
+                let value = String::from_utf8(bytes)
+                    .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_fields"))?;
                 tags.push(
                     value
                         .parse()
                         .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_tags"))?,
                 );
-            } else {
+            }
+            api_policy::UploadField::Body | api_policy::UploadField::Language => {
+                let value = String::from_utf8(bytes)
+                    .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_fields"))?;
                 fields.insert(name, value);
             }
         }

@@ -53,8 +53,24 @@
 - [HTTP・DB結合テスト](../../scripts/smoke.mjs) は、スキーマ上の操作が本番コードを通ること、権限変更、行の選択、保存結果、ロールバック、監査記録、並行した上限判定を確認します。SQLの原子性はPostgreSQLのトランザクションに依存します。
 - JWT検証・退会時の外部削除、Unicode分割と画像コーデックは各サービスまたはライブラリの境界です。実際のGoogleログインとFirebase側の退会処理は公開前の実機確認に含めます。
 
-CIは固定版Verusを使い、次のコマンドで業務ルールを検証します。
+CIは PDD Kit 0.0.18 が固定する Verus と Rust を入れ、コミット済みのトラストゲートで検証します。ゲートは契約の検証に加え、`// TRUSTED:` の理由、ビルドと検証側のマクロ展開の一致、SPOTの証明、反証テストの失敗を確認します。
 
 ```sh
-verus --no-cheating --crate-type lib backend/src/api_policy.rs
+eval "$(pdd-kit tool env)"
+node .github/pdd-kit/trust-gate.mjs verus --crate backend
 ```
+
+本番の業務判断のうち、次も `api_policy.rs` で検証します（結合テストは接続と保存結果を確認します）。
+
+| 判断 | 関数 |
+| --- | --- |
+| ユーザーIDの小文字化・予約語拒否 | `normalize_user_id`、`registration_user_id` |
+| タグIDの重複除去・整列・10件上限・全件保存の確認 | `normalize_tag_ids`、`all_tags_persisted` |
+| 投稿本文・言語・代替テキストの検査 | `validate_post_content` |
+| 問い合わせ返信先の構造検査 | `valid_inquiry_address` |
+| ページカーソルの分割 | `cursor_split_index` |
+| 通報・非表示・確認の状態判定 | `can_moderate_visible_post`、`can_complete_review` |
+| 基本タグ保存の判定 | `decide_tag_save` |
+| アップロードの欄ごとの上限 | `next_upload_field` |
+| Firebaseトークンのクレーム・証明書キャッシュ期限 | `firebase_claims_allowed`、`certificate_cache_ttl` |
+| 画像の縮小判定・透過合成 | `image_needs_downscale`、`composite_on_white` |

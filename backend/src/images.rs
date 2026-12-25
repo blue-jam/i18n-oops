@@ -7,10 +7,8 @@ use image::{
     codecs::jpeg::JpegEncoder, imageops::FilterType,
 };
 
-pub const MAX_FILE_BYTES: usize = 10_000_000;
-pub const MAX_IMAGES: usize = 4;
-pub const MAX_REQUEST_BYTES: usize = MAX_FILE_BYTES * MAX_IMAGES + 128_000;
-const MAX_DIMENSION: u32 = 12_000;
+pub const MAX_REQUEST_BYTES: usize = api_policy::MAX_UPLOAD_REQUEST_BYTES;
+const MAX_DIMENSION: u32 = api_policy::MAX_IMAGE_DIMENSION;
 
 pub struct StoredImage {
     pub width: i32,
@@ -45,8 +43,12 @@ pub fn prepare(bytes: &[u8]) -> Result<StoredImage, &'static str> {
     let orientation = decoder.orientation().map_err(|_| "invalid_image")?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(|_| "invalid_image")?;
     image.apply_orientation(orientation);
-    if image.width().max(image.height()) > 4096 {
-        image = image.resize(4096, 4096, FilterType::Lanczos3);
+    if api_policy::image_needs_downscale(image.width(), image.height()) {
+        image = image.resize(
+            api_policy::MAX_STORED_IMAGE_EDGE,
+            api_policy::MAX_STORED_IMAGE_EDGE,
+            FilterType::Lanczos3,
+        );
     }
 
     // Composite transparent screenshots on white before encoding without metadata.
@@ -54,11 +56,11 @@ pub fn prepare(bytes: &[u8]) -> Result<StoredImage, &'static str> {
         let rgba = image.into_rgba8();
         RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
             let [r, g, b, alpha] = rgba.get_pixel(x, y).0;
-            let composite = |channel: u8| {
-                let alpha = u32::from(alpha);
-                ((u32::from(channel) * alpha + 255 * (255 - alpha) + 127) / 255) as u8
-            };
-            image::Rgb([composite(r), composite(g), composite(b)])
+            image::Rgb([
+                api_policy::composite_on_white(r, alpha),
+                api_policy::composite_on_white(g, alpha),
+                api_policy::composite_on_white(b, alpha),
+            ])
         })
     } else {
         image.into_rgb8()

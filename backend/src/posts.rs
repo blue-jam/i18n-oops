@@ -1,18 +1,16 @@
 use sqlx::PgPool;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
-use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
 
 use crate::{
-    api_policy::{self, RestrictedOperation},
+    api_policy::{self, PostContentCheck, RestrictedOperation},
     identity::Identity,
     images::StoredImage,
+    input::bounded_metrics,
     models::{Post, PostPage},
     service_error::{Result, db_error},
     store::posts as store,
 };
-
-pub const MAX_TAGS: usize = 10;
 
 pub async fn list(pool: &PgPool, after: Option<&str>, author: Option<&str>) -> Result<PostPage> {
     let before = after.map(parse_cursor).transpose()?;
@@ -42,7 +40,8 @@ pub async fn list(pool: &PgPool, after: Option<&str>, author: Option<&str>) -> R
 }
 
 fn parse_cursor(value: &str) -> Result<(OffsetDateTime, Uuid)> {
-    let (date, id) = value.split_once('|').ok_or("invalid_cursor")?;
+    let split = api_policy::cursor_split_index(value.as_bytes()).ok_or("invalid_cursor")?;
+    let (date, id) = (&value[..split], &value[split + 1..]);
     Ok((
         OffsetDateTime::parse(date, &Rfc3339).map_err(|_| "invalid_cursor")?,
         id.parse().map_err(|_| "invalid_cursor")?,
@@ -106,24 +105,25 @@ pub async fn set_post_tags(
     if !api_policy::owner_can_change_post(&identity.uid, &owner, hidden, false) {
         return Ok(false);
     }
-    let tags = normalize_tags(tags).ok_or("invalid_tags")?;
+    let tags = normalize_tags(&tags).ok_or("invalid_tags")?;
     let inserted = store::replace_tags(&mut tx, id, &tags)
         .await
         .map_err(db_error)?;
-    if inserted != tags.len() as u64 {
+    if !api_policy::all_tags_persisted(tags.len(), inserted) {
         return Err("invalid_tags".into());
     }
     tx.commit().await.map_err(db_error)?;
     Ok(true)
 }
 
-fn normalize_tags(mut tags: Vec<Uuid>) -> Option<Vec<Uuid>> {
-    if !api_policy::tag_selection_allowed(tags.len()) {
-        return None;
-    }
-    tags.sort_unstable();
-    tags.dedup();
-    Some(tags)
+fn normalize_tags(tags: &[Uuid]) -> Option<Vec<Uuid>> {
+    let raw: Vec<u128> = tags.iter().map(Uuid::as_u128).collect();
+    Some(
+        api_policy::normalize_tag_ids(&raw)?
+            .into_iter()
+            .map(Uuid::from_u128)
+            .collect(),
+    )
 }
 
 pub enum CreateError {
@@ -144,39 +144,22 @@ pub fn validate(
     language: &str,
     alts: &[String],
 ) -> std::result::Result<(), &'static str> {
-    if body.trim().is_empty()
-        || body.len() > 16_384
-        || !api_policy::text_within_limits(
-            body.len(),
-            body.graphemes(true).count(),
-            false,
-            false,
-            16_384,
-            1000,
-        )
-    {
-        return Err("invalid_body");
+    let body_metrics = bounded_metrics(body, api_policy::MAX_POST_BODY_BYTES);
+    let alt_metrics: Vec<_> = alts
+        .iter()
+        .map(|alt| bounded_metrics(alt, api_policy::MAX_ALT_BYTES))
+        .collect();
+    match api_policy::validate_post_content(
+        body.trim().is_empty(),
+        body_metrics,
+        language,
+        &alt_metrics,
+    ) {
+        PostContentCheck::Valid => Ok(()),
+        PostContentCheck::InvalidBody => Err("invalid_body"),
+        PostContentCheck::InvalidLanguage => Err("invalid_language"),
+        PostContentCheck::InvalidAlt => Err("invalid_alt"),
     }
-    if !api_policy::supported_language(language) {
-        return Err("invalid_language");
-    }
-    if body.contains('\0') {
-        return Err("invalid_body");
-    }
-    if alts.iter().any(|alt| {
-        alt.len() > 4096
-            || !api_policy::text_within_limits(
-                alt.len(),
-                alt.graphemes(true).count(),
-                alt.contains('\0'),
-                true,
-                4096,
-                500,
-            )
-    }) {
-        return Err("invalid_alt");
-    }
-    Ok(())
 }
 
 pub async fn create(
@@ -210,9 +193,9 @@ pub async fn create(
     for (position, (alt, image)) in images.into_iter().enumerate() {
         store::insert_image(&mut tx, id, position as i16, &alt, image).await?;
     }
-    let tags = normalize_tags(tags).ok_or(CreateError::Tags)?;
+    let tags = normalize_tags(&tags).ok_or(CreateError::Tags)?;
     let inserted = store::insert_tags(&mut tx, id, &tags).await?;
-    if inserted != tags.len() as u64 {
+    if !api_policy::all_tags_persisted(tags.len(), inserted) {
         return Err(CreateError::Tags);
     }
     tx.commit().await?;

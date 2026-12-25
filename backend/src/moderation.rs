@@ -2,9 +2,9 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
-    api_policy::{self, RestrictedOperation},
+    api_policy::{self, RestrictedOperation, TagSaveDecision},
     identity::Identity,
-    input::short_text,
+    input::{bounded_metrics, short_text},
     models::{Inquiry, Report, Tag},
     service_error::{Result, db_error},
     store::moderation as store,
@@ -57,7 +57,7 @@ pub async fn report_post(
     let hidden = store::lock_visible_post(&mut tx, id)
         .await
         .map_err(db_error)?;
-    if !hidden.is_some_and(api_policy::public_post_visible) {
+    if !api_policy::can_moderate_visible_post(hidden) {
         return Ok(false);
     }
     store::insert_report(&mut tx, id, &identity.uid, reason)
@@ -72,7 +72,7 @@ pub async fn hide_post(pool: &PgPool, identity: &Identity, id: Uuid) -> Result<b
     let hidden = store::lock_post_for_moderation(&mut tx, id)
         .await
         .map_err(db_error)?;
-    if !hidden.is_some_and(api_policy::public_post_visible)
+    if !api_policy::can_moderate_visible_post(hidden)
         || !store::hide_post(&mut tx, id).await.map_err(db_error)?
     {
         return Ok(false);
@@ -90,7 +90,7 @@ pub async fn hide_post(pool: &PgPool, identity: &Identity, id: Uuid) -> Result<b
 pub async fn dismiss_report(pool: &PgPool, identity: &Identity, id: Uuid) -> Result<bool> {
     let mut tx = admin(pool, identity, RestrictedOperation::DismissReport).await?;
     let reviewed = store::lock_report(&mut tx, id).await.map_err(db_error)?;
-    if !reviewed.is_some_and(|reviewed| api_policy::pending_review(reviewed, false)) {
+    if !api_policy::can_complete_review(reviewed) {
         return Ok(false);
     }
     let Some(post) = store::close_report(&mut tx, id).await.map_err(db_error)? else {
@@ -112,22 +112,33 @@ pub async fn save_tag(
 ) -> Result<Tag> {
     let mut tx = admin(pool, identity, RestrictedOperation::SaveTag).await?;
     let (ja, en) = (name_ja.trim(), name_en.trim());
-    if !short_text(ja, 50, 256) || !short_text(en, 50, 256) {
-        return Err("invalid_tag".into());
-    }
+    let (ja_metrics, en_metrics) = (bounded_metrics(ja, 256), bounded_metrics(en, 256));
     let tag = if let Some(id) = id {
-        store::update_tag(&mut tx, id, ja, en)
-            .await
-            .map_err(tag_error)?
-            .ok_or("invalid_tag")?
-    } else {
-        let count = store::lock_tag_catalog(&mut tx).await.map_err(db_error)?;
-        if !api_policy::can_add_basic_tag(count) {
-            return Err("tag_limit".into());
+        match api_policy::decide_tag_save(true, None, ja_metrics, en_metrics) {
+            TagSaveDecision::Update => store::update_tag(&mut tx, id, ja, en)
+                .await
+                .map_err(tag_error)?
+                .ok_or("invalid_tag")?,
+            TagSaveDecision::InvalidTag | TagSaveDecision::Insert | TagSaveDecision::TagLimit => {
+                return Err("invalid_tag".into());
+            }
         }
-        store::insert_tag(&mut tx, ja, en)
-            .await
-            .map_err(tag_error)?
+    } else {
+        if api_policy::decide_tag_save(false, Some(0), ja_metrics, en_metrics)
+            == TagSaveDecision::InvalidTag
+        {
+            return Err("invalid_tag".into());
+        }
+        let count = store::lock_tag_catalog(&mut tx).await.map_err(db_error)?;
+        match api_policy::decide_tag_save(false, Some(count), ja_metrics, en_metrics) {
+            TagSaveDecision::Insert => store::insert_tag(&mut tx, ja, en)
+                .await
+                .map_err(tag_error)?,
+            TagSaveDecision::TagLimit => return Err("tag_limit".into()),
+            TagSaveDecision::InvalidTag | TagSaveDecision::Update => {
+                return Err("invalid_tag".into());
+            }
+        }
     };
     tx.commit().await.map_err(db_error)?;
     Ok(tag)
@@ -146,12 +157,8 @@ fn tag_error(error: sqlx::Error) -> crate::service_error::ServiceError {
 
 pub async fn send_inquiry(pool: &PgPool, reply_to: &str, body: &str) -> Result<bool> {
     let (reply_to, body) = (reply_to.trim(), body.trim());
-    let (local, domain) = reply_to.split_once('@').unwrap_or(("", ""));
-    if !api_policy::inquiry_address_allowed(
-        reply_to.len(),
-        !local.is_empty(),
-        domain.contains('.'),
-        domain.contains('@'),
+    if !api_policy::valid_inquiry_address(
+        reply_to.as_bytes(),
         reply_to
             .chars()
             .any(|c| c.is_whitespace() || c.is_control()),
@@ -176,7 +183,7 @@ pub async fn send_inquiry(pool: &PgPool, reply_to: &str, body: &str) -> Result<b
 pub async fn close_inquiry(pool: &PgPool, identity: &Identity, id: Uuid) -> Result<bool> {
     let mut tx = admin(pool, identity, RestrictedOperation::CloseInquiry).await?;
     let reviewed = store::lock_inquiry(&mut tx, id).await.map_err(db_error)?;
-    if !reviewed.is_some_and(|reviewed| api_policy::pending_review(reviewed, false)) {
+    if !api_policy::can_complete_review(reviewed) {
         return Ok(false);
     }
     let changed = store::close_inquiry(&mut tx, id).await.map_err(db_error)?;

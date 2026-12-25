@@ -82,19 +82,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.100.0 --profile minimal
-      - name: Verify production business rules
-        env:
-          RUSTUP_TOOLCHAIN: "1.100.0"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install PDD Kit 0.0.18 and the pinned Verus and Rust
         run: |
-          version=0.2026.11.29.f823b28
-          archive="${RUNNER_TEMP}/verus.zip"
           curl --fail --show-error --silent --location --retry 3 \
-            "https://github.com/verus-lang/verus/releases/download/release/${version}/verus-${version}-x86-linux.zip" \
-            --output "$archive"
-          echo "1cb9ec46bb68674a46697f1abb50b2471eda7bd91604cc5fca616821678acb16  $archive" | sha256sum --check
-          unzip -q "$archive" -d "$RUNNER_TEMP"
-          "${RUNNER_TEMP}/verus-x86-linux/verus" --no-cheating --crate-type lib backend/src/api_policy.rs
+            https://raw.githubusercontent.com/githubnext/pdd-kit/0.0.18/scripts/install.sh \
+            | bash -s -- --version 0.0.18 --minimal
+          "$HOME/.local/bin/pdd-kit" tool verus install
+      - name: Verify production business rules and check the trust account
+        run: |
+          eval "$("$HOME/.local/bin/pdd-kit" tool env)"
+          node .github/pdd-kit/trust-gate.mjs verus --crate backend
 
   dependencies:
     runs-on: ubuntu-latest

@@ -8,6 +8,8 @@ use openssl::x509::X509;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
+use crate::api_policy;
+
 const CERTIFICATES: &str =
     "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 
@@ -89,7 +91,8 @@ impl Auth {
         let selected = keys.get(kid).cloned();
         *cache = Some(KeyCache {
             keys,
-            expires: Instant::now() + Duration::from_secs(max_age.saturating_sub(age).min(86400)),
+            expires: Instant::now()
+                + Duration::from_secs(api_policy::certificate_cache_ttl(max_age, age)),
         });
         Ok(selected)
     }
@@ -131,14 +134,16 @@ impl Auth {
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         validation.leeway = 0;
         let claims = decode::<Claims>(token, &key, &validation).ok()?.claims;
-        if claims.sub.is_empty()
-            || claims.sub.chars().count() > 128
-            || claims.sub.contains('\0')
-            || claims.iat > now
-            || claims.auth_time > claims.iat
-            || claims.firebase.sign_in_provider != "google.com"
-            || claims.firebase.tenant.is_some()
-        {
+        if !api_policy::firebase_claims_allowed(
+            claims.sub.len(),
+            claims.sub.chars().count(),
+            claims.sub.contains('\0'),
+            now,
+            claims.iat,
+            claims.auth_time,
+            &claims.firebase.sign_in_provider,
+            claims.firebase.tenant.is_some(),
+        ) {
             return None;
         }
         Some((claims.sub, claims.auth_time))

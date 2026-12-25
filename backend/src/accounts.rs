@@ -57,10 +57,12 @@ pub async fn account(pool: &PgPool, identity: Option<&Identity>) -> Result<Optio
 }
 
 pub async fn profile(pool: &PgPool, user_id: &str) -> Result<Option<Profile>> {
-    if !api_policy::valid_user_id(user_id.as_bytes()) {
+    let Some(normalized) = api_policy::normalize_user_id(user_id.as_bytes())
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+    else {
         return Ok(None);
-    }
-    store::public_profile(pool, &user_id.to_ascii_lowercase())
+    };
+    store::public_profile(pool, &normalized)
         .await
         .map_err(db_error)
 }
@@ -71,11 +73,12 @@ pub async fn register(
     user_id: &str,
     display_name: &str,
 ) -> Result<Profile> {
-    let user_id = user_id.trim().to_ascii_lowercase();
     let display_name = display_name.trim();
-    if !api_policy::valid_user_id(user_id.as_bytes()) || api_policy::reserved_user_id(&user_id) {
+    let Some(user_id) = api_policy::registration_user_id(user_id.trim().as_bytes())
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+    else {
         return Err("invalid_user_id".into());
-    }
+    };
     if !short_text(display_name, 50, 512) {
         return Err("invalid_display_name".into());
     }

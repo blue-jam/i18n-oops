@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.96"
 
 [dependencies]
+vstd = "=0.0.0-2026-11-29-0413"
 anyhow = "1"
 async-graphql = { version = "=7.2.1", default-features = false, features = ["time", "uuid"] }
 axum = { version = "0.8", features = ["multipart"] }
@@ -23,4 +24,7 @@ unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)", "cfg(verus_keep_ghost)", "cfg(pdd_refute, values(any()))"] }
+
+[package.metadata.verus]
+verify = true

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { HeaderAccount } from "@/components/header-account";
+import { HeaderNavigation } from "@/components/header-navigation";
 import { locales, messages, type Locale } from "@/lib/messages";
 import { reviewMessages } from "@/lib/review-messages";
 
@@ -12,7 +13,7 @@ export function Header({ locale, path = "", admin = false }: { locale: Locale; p
         <Link className="wordmark" href={admin ? `/${locale}/admin` : `/${locale}`}>
           <span className="mark" aria-hidden="true">!</span> i18n Oops
         </Link>
-        <nav className="navigation" aria-label={locale === "ja" ? "サイトメニュー" : "Site menu"}>
+        <HeaderNavigation label={locale === "ja" ? "サイトメニュー" : "Site menu"}>
           {admin ? <span>{text.admin}</span> : <>
             <Link className="menu-link" href={`/${locale}`}>{messages[locale].feed}</Link>
             <Link className="button button-primary" href={`/${locale}/posts/new`}>{text.startPost}</Link>
@@ -26,7 +27,7 @@ export function Header({ locale, path = "", admin = false }: { locale: Locale; p
               </Link>
             ))}
           </div>
-        </nav>
+        </HeaderNavigation>
       </div>
     </header>
   );
