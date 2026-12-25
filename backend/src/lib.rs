@@ -3,4 +3,6 @@
 #[cfg(verus_only)]
 mod verus_specs;
 
+mod api_policy_spec;
+
 pub mod api_policy;

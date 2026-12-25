@@ -3,16 +3,21 @@
 use ::vstd::prelude::*;
 
 #[cfg(verus_only)]
-use crate::verus_specs::{
-    account_status_spec, admin_operation_spec, ascii_lower_byte, ascii_space_or_control,
-    certificate_cache_ttl_spec, composite_on_white_spec, decide_tag_save_spec,
-    firebase_claims_allowed_spec, has_byte_in_range, in_prefix_u128, lowercase_bytes_spec,
-    member_operation_spec, next_upload_field_spec, no_ascii_space_or_control,
-    post_content_check_spec, reserved_user_id_bytes_spec, reserved_user_id_spec, same_tag_set_u128,
-    strictly_sorted_u128, supported_language_spec, text_within_limits_spec,
-    unique_at_with_dotted_domain, user_id_byte_allowed, valid_cursor_split_spec,
-    valid_inquiry_address_spec, valid_post_content_spec, valid_user_id_spec,
-    withdrawal_action_spec,
+use crate::api_policy_spec::{
+    account_status_spec, all_tags_persisted_spec, ascii_lower_byte, ascii_space_or_control,
+    can_accept_inquiry_spec, can_add_basic_tag_spec, can_complete_review_spec,
+    can_moderate_visible_post_spec, can_register_spec, certificate_cache_ttl_spec,
+    composite_on_white_spec, decide_tag_save_spec, firebase_claims_allowed_spec, has_byte_in_range,
+    has_enabled_role_spec, image_dimensions_allowed_spec, image_fields_complete_spec,
+    image_needs_downscale_spec, image_variant_spec, in_prefix_u128, listed_post_visible_spec,
+    lowercase_bytes_spec, next_daily_count_spec, next_upload_field_spec, no_ascii_space_or_control,
+    owner_can_change_post_spec, page_size_spec, pending_review_spec, post_content_check_spec,
+    public_post_visible_spec, recent_authentication_spec, required_role_spec,
+    reserved_user_id_bytes_spec, reserved_user_id_spec, same_tag_set_u128, strictly_sorted_u128,
+    supported_language_spec, tag_selection_allowed_spec, text_within_limits_spec,
+    unique_at_with_dotted_domain, upload_chunk_fits_spec, user_id_byte_allowed,
+    valid_cursor_split_spec, valid_inquiry_address_spec, valid_post_content_spec,
+    valid_user_id_spec, withdrawal_action_spec,
 };
 
 verus! {
@@ -99,11 +104,12 @@ pub enum TagSaveDecision {
     TagLimit,
 }
 
-/// User operations require a member role. Inbox and moderation operations require admin.
+/// 操作に必要なロールを返す
+///
+/// 利用者の操作には `member`、通報・問い合わせ・モデレーションの操作には `admin` を要求する。
 pub fn required_role(operation: RestrictedOperation) -> (role: &'static str)
     ensures
-        (role@ == "member"@ <==> member_operation_spec(operation))
-            && (role@ == "admin"@ <==> admin_operation_spec(operation)),
+        required_role_spec(operation, role@),
 {
     match operation {
         RestrictedOperation::PublishPost
@@ -120,10 +126,10 @@ pub fn required_role(operation: RestrictedOperation) -> (role: &'static str)
     }
 }
 
-/// Accepts an enabled role only when its name matches the required role.
+/// 有効なロールが要求されたロールと一致するか判定する
 pub fn has_enabled_role(actual: &str, enabled: bool, required: &str) -> (allowed: bool)
     ensures
-        allowed == (enabled && actual@ == required@),
+        has_enabled_role_spec(actual@, enabled, required@, allowed),
 {
     enabled && actual == required
 }
@@ -142,18 +148,22 @@ pub fn account_status(kind: Option<&str>, enabled: bool, withdrawn: bool) -> (st
     }
 }
 
-/// A new member can be created only for a UID without a role or withdrawal record.
+/// 新規利用者登録が可能か判定する
+///
+/// 既存のロールも退会記録もない UID にだけ許可する。
 pub fn can_register(has_identity: bool, has_withdrawal: bool) -> (allowed: bool)
     ensures
-        allowed == (!has_identity && !has_withdrawal),
+        can_register_spec(has_identity, has_withdrawal, allowed),
 {
     !has_identity && !has_withdrawal
 }
 
-/// Tags and deletion belong to the owner. Only deletion also allows hidden posts.
+/// 投稿のタグ変更・削除の許可を判定する
+///
+/// 所有者本人の操作に限定し、非表示の投稿は削除（`allow_hidden = true`）のときだけ許可する。
 pub fn owner_can_change_post(actor: &str, owner: &str, hidden: bool, allow_hidden: bool) -> (allowed: bool)
     ensures
-        allowed == (actor@ == owner@ && (!hidden || allow_hidden)),
+        owner_can_change_post_spec(actor@, owner@, hidden, allow_hidden, allowed),
 {
     actor == owner && (allow_hidden || !hidden)
 }
@@ -531,10 +541,12 @@ pub fn valid_inquiry_address(bytes: &[u8], has_unicode_space_or_control: bool) -
     }
 }
 
-/// No future authentication time and no time more than five minutes old.
+/// 再認証から5分（300秒）以内か判定する
+///
+/// 未来の認証時刻は拒否する。
 pub fn recent_authentication(now: u64, authenticated_at: u64) -> (recent: bool)
     ensures
-        recent == (authenticated_at <= now && now as int - authenticated_at as int <= RECENT_AUTH_WINDOW_SECS as int),
+        recent_authentication_spec(now, authenticated_at, recent),
 {
     authenticated_at <= now && now - authenticated_at <= RECENT_AUTH_WINDOW_SECS
 }
@@ -610,13 +622,12 @@ pub fn withdrawal_action(kind: Option<&str>, firebase_deleted: Option<bool>) -> 
     }
 }
 
-/// One reservation advances the counter by exactly one, up to the configured limit.
+/// 日次投稿上限の次のカウント値を計算する
+///
+/// 現在値が非負かつ上限未満なら1増やした値を返す。それ以外は `None`。
 pub fn next_daily_count(current: i32, limit: i32) -> (next: Option<i32>)
     ensures
-        match next {
-            Some(count) => 0 <= current && current < limit && count as int == current as int + 1 && count <= limit,
-            None => current < 0 || current >= limit,
-        },
+        next_daily_count_spec(current, limit, next),
 {
     if current >= 0 && current < limit {
         Some(current + 1)
@@ -625,13 +636,10 @@ pub fn next_daily_count(current: i32, limit: i32) -> (next: Option<i32>)
     }
 }
 
+/// 1ページあたりの表示件数と次ページの有無を返す
 pub fn page_size(fetched: usize) -> (page: (usize, bool))
     ensures
-        page.0 <= PAGE_LIMIT
-            && page.0 <= fetched
-            && (fetched <= PAGE_LIMIT ==> page.0 == fetched)
-            && (fetched > PAGE_LIMIT ==> page.0 == PAGE_LIMIT)
-            && (page.1 == (fetched > PAGE_LIMIT)),
+        page_size_spec(fetched, page),
 {
     if fetched > PAGE_LIMIT {
         (PAGE_LIMIT, true)
@@ -687,9 +695,10 @@ pub fn cursor_split_index(bytes: &[u8]) -> (split: Option<usize>)
     None
 }
 
+/// 投稿に付与できるタグ数の上限（10件）を超えていないか判定する
 pub fn tag_selection_allowed(requested: usize) -> (allowed: bool)
     ensures
-        allowed == (requested <= MAX_TAGS_PER_POST),
+        tag_selection_allowed_spec(requested, allowed),
 {
     requested <= MAX_TAGS_PER_POST
 }
@@ -843,17 +852,18 @@ pub fn normalize_tag_ids(tags: &[u128]) -> (normalized: Option<Vec<u128>>)
     Some(out)
 }
 
-/// Checks that every deduplicated requested tag ID matched an existing row in the tag catalog.
+/// 重複除去後のタグIDがすべてDBの既存タグとして保存されたか確認する
 pub fn all_tags_persisted(normalized_len: usize, persisted_rows: u64) -> (all_known: bool)
     ensures
-        all_known == (persisted_rows as int == normalized_len as int),
+        all_tags_persisted_spec(normalized_len, persisted_rows, all_known),
 {
     persisted_rows as u128 == normalized_len as u128
 }
 
+/// 基本タグを新規追加できるか判定する（最大100件）
 pub fn can_add_basic_tag(count: i64) -> (allowed: bool)
     ensures
-        allowed == (0 <= count && count < MAX_BASIC_TAGS),
+        can_add_basic_tag_spec(count, allowed),
 {
     (0..MAX_BASIC_TAGS).contains(&count)
 }
@@ -882,17 +892,18 @@ pub fn decide_tag_save(
     }
 }
 
+/// 問い合わせを新規に受け付けられるか判定する（1時間あたり最大60件）
 pub fn can_accept_inquiry(count: i64) -> (allowed: bool)
     ensures
-        allowed == (0 <= count && count < MAX_HOURLY_INQUIRIES),
+        can_accept_inquiry_spec(count, allowed),
 {
     (0..MAX_HOURLY_INQUIRIES).contains(&count)
 }
 
-/// At least one image, at most four, and exactly one alt-text field per image.
+/// 画像ファイル数（1〜4枚）と代替テキスト欄数が一致するか判定する
 pub fn image_fields_complete(files: usize, alt_fields: usize) -> (complete: bool)
     ensures
-        complete == (1 <= files && files <= MAX_IMAGES_PER_POST && files == alt_fields),
+        image_fields_complete_spec(files, alt_fields, complete),
 {
     (1..=MAX_IMAGES_PER_POST).contains(&files) && files == alt_fields
 }
@@ -924,7 +935,7 @@ pub fn next_upload_field(
     }
 }
 
-/// Check both bounds before adding the chunk length to either counter.
+/// チャンクを追加しても欄上限・リクエスト上限の両方に収まるか判定する
 pub fn upload_chunk_fits(
     field: usize,
     total: usize,
@@ -933,8 +944,7 @@ pub fn upload_chunk_fits(
     request_limit: usize,
 ) -> (fits: bool)
     ensures
-        fits == (field as int + chunk as int <= field_limit as int
-            && total as int + chunk as int <= request_limit as int),
+        upload_chunk_fits_spec(field, total, chunk, field_limit, request_limit, fits),
 {
     field <= field_limit
         && total <= request_limit
@@ -942,17 +952,18 @@ pub fn upload_chunk_fits(
         && chunk <= request_limit - total
 }
 
+/// 公開投稿として閲覧できるか判定する
 pub fn public_post_visible(hidden: bool) -> (visible: bool)
     ensures
-        visible == !hidden,
+        public_post_visible_spec(hidden, visible),
 {
     !hidden
 }
 
-/// Allows reporting or hiding only when the locked post row exists and is currently visible.
+/// ロックした投稿行が存在し公開中の場合だけ、通報・非表示を許可する
 pub fn can_moderate_visible_post(locked_hidden: Option<bool>) -> (allowed: bool)
     ensures
-        allowed == (locked_hidden == Some(false)),
+        can_moderate_visible_post_spec(locked_hidden, allowed),
 {
     match locked_hidden {
         Some(hidden) => public_post_visible(hidden),
@@ -960,15 +971,10 @@ pub fn can_moderate_visible_post(locked_hidden: Option<bool>) -> (allowed: bool)
     }
 }
 
+/// 公開一覧に投稿を含めるか判定する
 pub fn listed_post_visible(hidden: bool, filter: Option<&str>, author: Option<&str>) -> (visible: bool)
     ensures
-        visible == (!hidden && match filter {
-            None => true,
-            Some(filter) => match author {
-                None => false,
-                Some(author) => author@ == filter@,
-            },
-        }),
+        listed_post_visible_spec(hidden, filter, author, visible),
 {
     public_post_visible(hidden)
         && match (filter, author) {
@@ -978,17 +984,18 @@ pub fn listed_post_visible(hidden: bool, filter: Option<&str>, author: Option<&s
         }
 }
 
+/// 未確認かつ対象投稿が非表示でないか判定する
 pub fn pending_review(reviewed: bool, hidden: bool) -> (pending: bool)
     ensures
-        pending == (!reviewed && !hidden),
+        pending_review_spec(reviewed, hidden, pending),
 {
     !reviewed && public_post_visible(hidden)
 }
 
-/// Allows dismissing a report or closing an inquiry only when the locked row exists and is unreviewed.
+/// ロックした通報・問い合わせ行が存在し未確認の場合だけ、確認済みにできる
 pub fn can_complete_review(locked_reviewed: Option<bool>) -> (allowed: bool)
     ensures
-        allowed == (locked_reviewed == Some(false)),
+        can_complete_review_spec(locked_reviewed, allowed),
 {
     match locked_reviewed {
         Some(reviewed) => pending_review(reviewed, false),
@@ -996,13 +1003,10 @@ pub fn can_complete_review(locked_reviewed: Option<bool>) -> (allowed: bool)
     }
 }
 
+/// 画像の縦横サイズと展開後ピクセル数が上限内か判定する
 pub fn image_dimensions_allowed(width: u32, height: u32) -> (allowed: bool)
     ensures
-        allowed == (0 < width
-            && width <= MAX_IMAGE_DIMENSION
-            && 0 < height
-            && height <= MAX_IMAGE_DIMENSION
-            && width as int * height as int <= MAX_IMAGE_PIXELS as int),
+        image_dimensions_allowed_spec(width, height, allowed),
 {
     if !(1..=MAX_IMAGE_DIMENSION).contains(&width) || !(1..=MAX_IMAGE_DIMENSION).contains(&height) {
         return false;
@@ -1013,9 +1017,10 @@ pub fn image_dimensions_allowed(width: u32, height: u32) -> (allowed: bool)
     }
 }
 
+/// 画像の長辺が保存上限（4,096px）を超えるか判定する
 pub fn image_needs_downscale(width: u32, height: u32) -> (resize: bool)
     ensures
-        resize == (width > MAX_STORED_IMAGE_EDGE || height > MAX_STORED_IMAGE_EDGE),
+        image_needs_downscale_spec(width, height, resize),
 {
     width > MAX_STORED_IMAGE_EDGE || height > MAX_STORED_IMAGE_EDGE
 }
@@ -1048,11 +1053,10 @@ pub fn composite_on_white(channel: u8, alpha: u8) -> (blended: u8)
     ((c * a + 255 * (255 - a) + 127) / 255) as u8
 }
 
-/// true selects the thumbnail, false the full-size JPEG.
+/// 画像バリアント名（`thumb.jpg` / `full.jpg`）を判定する
 pub fn image_variant(value: &str) -> (variant: Option<bool>)
     ensures
-        (variant is Some <==> value@ == "thumb.jpg"@ || value@ == "full.jpg"@)
-            && (variant == Some(true) <==> value@ == "thumb.jpg"@),
+        image_variant_spec(value@, variant),
 {
     if value == "thumb.jpg" {
         Some(true)
