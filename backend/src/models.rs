@@ -35,6 +35,8 @@ pub struct Post {
     pub(crate) author: Option<Json<PublicAuthor>>,
     #[graphql(skip)]
     tags: Json<Vec<Tag>>,
+    #[graphql(skip)]
+    pub(crate) score: i64,
 }
 
 #[derive(Clone, Deserialize)]
@@ -70,9 +72,10 @@ pub struct PostPage {
 
 #[derive(Clone, Deserialize, SimpleObject, sqlx::FromRow)]
 pub struct Tag {
-    id: Uuid,
+    pub(crate) id: Uuid,
     name_ja: String,
     name_en: String,
+    category: String,
 }
 
 #[derive(SimpleObject, sqlx::FromRow)]

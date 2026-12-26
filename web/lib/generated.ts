@@ -10,11 +10,41 @@ export type AccountStatus =
   | 'RESTRICTED'
   | 'WITHDRAWN';
 
+export type ReactionKind =
+  | 'LIKE'
+  | 'RELATE'
+  | 'LEARN';
+
+export type TagCategory =
+  | 'ISSUE'
+  | 'MEDIUM'
+  | 'CONTEXT'
+  | 'REGION'
+  | 'LANGUAGE';
+
+export type TagDecision =
+  {   approve: TagNames; merge?: never; reject?: never; }
+  |  { approve?: never;   merge: string; reject?: never; }
+  |  { approve?: never; merge?: never;   reject: boolean; };
+
+export type TagNames = {
+  nameJa: string;
+  nameEn: string;
+};
+
+export type TranslationText = {
+  body: string;
+  alts: Array<string>;
+  machine: boolean;
+};
+
 export type PostFieldsFragment = { id: string, body: string, language: string, createdAt: string, images: Array<{ id: string, alt: string, width: number, height: number }>, author: { userId: string, displayName: string } | null, tags: Array<{ id: string, nameJa: string, nameEn: string }> };
 
 export type FeedQueryVariables = Exact<{
   after?: string | null | undefined;
   author?: string | null | undefined;
+  tags?: Array<string> | string | null | undefined;
+  popular?: boolean | null | undefined;
 }>;
 
 
@@ -70,7 +100,7 @@ export type DeletePostMutation = { deletePost: boolean };
 export type BasicTagsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type BasicTagsQuery = { tags: Array<{ id: string, nameJa: string, nameEn: string }> };
+export type BasicTagsQuery = { tags: Array<{ id: string, nameJa: string, nameEn: string, category: string }> };
 
 export type SetPostTagsMutationVariables = Exact<{
   id: string;
@@ -136,7 +166,74 @@ export type CloseInquiryMutationVariables = Exact<{
 
 export type CloseInquiryMutation = { closeInquiry: boolean };
 
-export const FeedDocument = "fragment PostFields on Post{id body language createdAt images{id alt width height}author{userId displayName}tags{id nameJa nameEn}}query Feed($after:String$author:String){posts(after:$after author:$author){items{...PostFields}nextCursor}}";
+export type PostReactionsQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type PostReactionsQuery = { reactions: Array<{ kind: string, count: number, selected: boolean }> };
+
+export type ReactToPostMutationVariables = Exact<{
+  id: string;
+  kind: ReactionKind;
+  selected: boolean;
+}>;
+
+
+export type ReactToPostMutation = { react: boolean };
+
+export type RequestTagMutationVariables = Exact<{
+  name: string;
+  category: TagCategory;
+  reason: string;
+}>;
+
+
+export type RequestTagMutation = { requestTag: boolean };
+
+export type OpenTagRequestsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type OpenTagRequestsQuery = { tagRequests: Array<{ id: string, name: string, category: string, reason: string }> };
+
+export type ReviewTagMutationVariables = Exact<{
+  id: string;
+  decision: TagDecision;
+}>;
+
+
+export type ReviewTagMutation = { reviewTag: boolean };
+
+export type PostTranslationsQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type PostTranslationsQuery = { translations: Array<{ language: string, status: string, body: string | null, alts: Array<string> | null, machine: boolean | null }> };
+
+export type RequestTranslationMutationVariables = Exact<{
+  id: string;
+  language: string;
+}>;
+
+
+export type RequestTranslationMutation = { requestTranslation: boolean };
+
+export type OpenTranslationsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type OpenTranslationsQuery = { pendingTranslations: Array<{ postId: string, language: string, originalLanguage: string, body: string, alts: Array<string> }> };
+
+export type FinishTranslationMutationVariables = Exact<{
+  id: string;
+  language: string;
+  text?: TranslationText | null | undefined;
+}>;
+
+
+export type FinishTranslationMutation = { finishTranslation: boolean };
+
+export const FeedDocument = "fragment PostFields on Post{id body language createdAt images{id alt width height}author{userId displayName}tags{id nameJa nameEn}}query Feed($after:String$author:String$tags:[UUID!]$popular:Boolean){posts(after:$after author:$author tags:$tags popular:$popular){items{...PostFields}nextCursor}}";
 export const PostDetailDocument = "fragment PostFields on Post{id body language createdAt images{id alt width height}author{userId displayName}tags{id nameJa nameEn}}query PostDetail($id:UUID!){post(id:$id){...PostFields}}";
 export const AccountAccessDocument = "query AccountAccess{account{status profile{userId displayName}defaultLanguage}}";
 export const PublicProfileDocument = "query PublicProfile($userId:String!){profile(userId:$userId){userId displayName}}";
@@ -144,7 +241,7 @@ export const RegisterDocument = "mutation Register($userId:String!$displayName:S
 export const UpdateProfileDocument = "mutation UpdateProfile($displayName:String!$defaultLanguage:String){updateProfile(displayName:$displayName defaultLanguage:$defaultLanguage){userId}}";
 export const WithdrawDocument = "mutation Withdraw{withdraw}";
 export const DeletePostDocument = "mutation DeletePost($id:UUID!){deletePost(id:$id)}";
-export const BasicTagsDocument = "query BasicTags{tags{id nameJa nameEn}}";
+export const BasicTagsDocument = "query BasicTags{tags{id nameJa nameEn category}}";
 export const SetPostTagsDocument = "mutation SetPostTags($id:UUID!$tags:[UUID!]!){setPostTags(id:$id tags:$tags)}";
 export const SaveTagDocument = "mutation SaveTag($id:UUID$nameJa:String!$nameEn:String!){saveTag(id:$id nameJa:$nameJa nameEn:$nameEn){id}}";
 export const ReportPostDocument = "mutation ReportPost($id:UUID!$reason:String!){reportPost(id:$id reason:$reason)}";
@@ -154,3 +251,12 @@ export const HidePostDocument = "mutation HidePost($id:UUID!){hidePost(id:$id)}"
 export const OpenInquiriesDocument = "query OpenInquiries{inquiries{id replyTo body}}";
 export const SendInquiryDocument = "mutation SendInquiry($replyTo:String!$body:String!){sendInquiry(replyTo:$replyTo body:$body)}";
 export const CloseInquiryDocument = "mutation CloseInquiry($id:UUID!){closeInquiry(id:$id)}";
+export const PostReactionsDocument = "query PostReactions($id:UUID!){reactions(id:$id){kind count selected}}";
+export const ReactToPostDocument = "mutation ReactToPost($id:UUID!$kind:ReactionKind!$selected:Boolean!){react(id:$id kind:$kind selected:$selected)}";
+export const RequestTagDocument = "mutation RequestTag($name:String!$category:TagCategory!$reason:String!){requestTag(name:$name category:$category reason:$reason)}";
+export const OpenTagRequestsDocument = "query OpenTagRequests{tagRequests{id name category reason}}";
+export const ReviewTagDocument = "mutation ReviewTag($id:UUID!$decision:TagDecision!){reviewTag(id:$id decision:$decision)}";
+export const PostTranslationsDocument = "query PostTranslations($id:UUID!){translations(id:$id){language status body alts machine}}";
+export const RequestTranslationDocument = "mutation RequestTranslation($id:UUID!$language:String!){requestTranslation(id:$id language:$language)}";
+export const OpenTranslationsDocument = "query OpenTranslations{pendingTranslations{postId language originalLanguage body alts}}";
+export const FinishTranslationDocument = "mutation FinishTranslation($id:UUID!$language:String!$text:TranslationText){finishTranslation(id:$id language:$language text:$text)}";

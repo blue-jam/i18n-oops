@@ -22,6 +22,9 @@ pub open spec fn member_operation_spec(operation: RestrictedOperation) -> bool {
         | RestrictedOperation::DeletePost
         | RestrictedOperation::SetPostTags
         | RestrictedOperation::UpdateProfile
+        | RestrictedOperation::React
+        | RestrictedOperation::RequestTag
+        | RestrictedOperation::RequestTranslation
         | RestrictedOperation::ReportPost => true,
         _ => false,
     }
@@ -37,6 +40,8 @@ pub open spec fn admin_operation_spec(operation: RestrictedOperation) -> bool {
         | RestrictedOperation::HidePost
         | RestrictedOperation::DismissReport
         | RestrictedOperation::SaveTag
+        | RestrictedOperation::ReviewTags
+        | RestrictedOperation::ReviewTranslations
         | RestrictedOperation::CloseInquiry => true,
         _ => false,
     }

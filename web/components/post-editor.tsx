@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { accountMessages, errorMessage } from "@/lib/account-messages";
-import { SetPostTagsDocument, type PostFieldsFragment, type SetPostTagsMutation } from "@/lib/generated";
+import { communityMessages } from "@/lib/community-messages";
+import { RequestTranslationDocument, type RequestTranslationMutation, SetPostTagsDocument, type PostFieldsFragment, type SetPostTagsMutation } from "@/lib/generated";
 import { requestGraphQL } from "@/lib/graphql";
 import { locales, messages, type Locale } from "@/lib/messages";
 import { reviewMessages } from "@/lib/review-messages";
@@ -37,6 +38,7 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [tags, setTags] = useState<BasicTag[]>(post?.tags ?? []);
   const [preview, setPreview] = useState(false);
+  const [translation, setTranslation] = useState(false);
   const [privacy, setPrivacy] = useState(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -115,7 +117,18 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
         return;
       }
       const result: { id: string } = await response.json();
-      router.replace(`${postPath(locale, result.id)}?published=1`);
+      let notice = "";
+      if (translation) {
+        try {
+          const request = await requestGraphQL<RequestTranslationMutation>(RequestTranslationDocument, {
+            id: result.id, language: language === "ja" ? "en" : "ja",
+          }, undefined, await credential());
+          if (!request.requestTranslation) notice = "&translationFailed=1";
+        } catch {
+          notice = "&translationFailed=1";
+        }
+      }
+      router.replace(`${postPath(locale, result.id)}?published=1${notice}`);
     } catch {
       setStatus(text.publishFailed);
       setBusy(false);
@@ -194,6 +207,10 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
         </div>
         <p>{text.language} · <span lang={language}>{language === "ja" ? "日本語" : "English"}</span></p>
         <TagList locale={locale} tags={tags} />
+        <label className="check-row">
+          <input type="checkbox" checked={translation} disabled={busy} onChange={(event) => setTranslation(event.target.checked)} />
+          {communityMessages[locale].requestWithPost}
+        </label>
       </section>
       <section className="panel">
         <p className="notice">{text.privacy}</p>

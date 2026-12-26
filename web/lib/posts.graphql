@@ -8,8 +8,8 @@ fragment PostFields on Post {
   tags { id nameJa nameEn }
 }
 
-query Feed($after: String, $author: String) {
-  posts(after: $after, author: $author) {
+query Feed($after: String, $author: String, $tags: [UUID!], $popular: Boolean) {
+  posts(after: $after, author: $author, tags: $tags, popular: $popular) {
     items { ...PostFields }
     nextCursor
   }
@@ -44,7 +44,7 @@ mutation DeletePost($id: UUID!) {
 }
 
 query BasicTags {
-  tags { id nameJa nameEn }
+  tags { id nameJa nameEn category }
 }
 
 mutation SetPostTags($id: UUID!, $tags: [UUID!]!) {
@@ -81,4 +81,40 @@ mutation SendInquiry($replyTo: String!, $body: String!) {
 
 mutation CloseInquiry($id: UUID!) {
   closeInquiry(id: $id)
+}
+
+query PostReactions($id: UUID!) {
+  reactions(id: $id) { kind count selected }
+}
+
+mutation ReactToPost($id: UUID!, $kind: ReactionKind!, $selected: Boolean!) {
+  react(id: $id, kind: $kind, selected: $selected)
+}
+
+mutation RequestTag($name: String!, $category: TagCategory!, $reason: String!) {
+  requestTag(name: $name, category: $category, reason: $reason)
+}
+
+query OpenTagRequests {
+  tagRequests { id name category reason }
+}
+
+mutation ReviewTag($id: UUID!, $decision: TagDecision!) {
+  reviewTag(id: $id, decision: $decision)
+}
+
+query PostTranslations($id: UUID!) {
+  translations(id: $id) { language status body alts machine }
+}
+
+mutation RequestTranslation($id: UUID!, $language: String!) {
+  requestTranslation(id: $id, language: $language)
+}
+
+query OpenTranslations {
+  pendingTranslations { postId language originalLanguage body alts }
+}
+
+mutation FinishTranslation($id: UUID!, $language: String!, $text: TranslationText) {
+  finishTranslation(id: $id, language: $language, text: $text)
 }

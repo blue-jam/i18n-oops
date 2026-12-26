@@ -1,5 +1,6 @@
 mod accounts;
 mod auth;
+mod community;
 mod graphql;
 mod identity;
 mod images;
@@ -9,6 +10,7 @@ mod moderation;
 mod posts;
 mod service_error;
 mod store;
+mod translations;
 
 use i18n_oops_api::api_policy;
 
@@ -33,6 +35,7 @@ struct Query(
     graphql::PostQuery,
     graphql::AccountQuery,
     graphql::ModerationQuery,
+    graphql::CommunityQuery,
 );
 
 #[derive(MergedObject)]
@@ -40,6 +43,7 @@ struct Mutation(
     graphql::PostMutation,
     graphql::AccountMutation,
     graphql::ModerationMutation,
+    graphql::CommunityMutation,
 );
 
 type ApiSchema = Schema<Query, Mutation, EmptySubscription>;
@@ -63,11 +67,13 @@ fn schema() -> async_graphql::SchemaBuilder<Query, Mutation, EmptySubscription> 
             graphql::PostQuery,
             graphql::AccountQuery,
             graphql::ModerationQuery,
+            graphql::CommunityQuery,
         ),
         Mutation(
             graphql::PostMutation,
             graphql::AccountMutation,
             graphql::ModerationMutation,
+            graphql::CommunityMutation,
         ),
         EmptySubscription,
     )
@@ -157,7 +163,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(|| async { StatusCode::NO_CONTENT }))
         .route(
             "/graphql",
-            post(graphql).layer(DefaultBodyLimit::max(16_384)),
+            post(graphql).layer(DefaultBodyLimit::max(128 * 1024)),
         )
         .route(
             "/posts",

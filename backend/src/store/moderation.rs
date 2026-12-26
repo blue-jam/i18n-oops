@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::models::{Inquiry, Report, Tag};
 
 pub async fn tags(pool: &PgPool) -> sqlx::Result<Vec<Tag>> {
-    sqlx::query_as("SELECT id, name_ja, name_en FROM tags ORDER BY name_en LIMIT 100")
+    sqlx::query_as("SELECT id, name_ja, name_en, category FROM tags ORDER BY name_en LIMIT 100")
         .fetch_all(pool)
         .await
 }
@@ -127,7 +127,7 @@ pub async fn update_tag(
     en: &str,
 ) -> sqlx::Result<Option<Tag>> {
     sqlx::query_as(
-        "UPDATE tags SET name_ja = $2, name_en = $3 WHERE id = $1 RETURNING id, name_ja, name_en",
+        "UPDATE tags SET name_ja = $2, name_en = $3 WHERE id = $1 RETURNING id, name_ja, name_en, category",
     )
     .bind(id)
     .bind(ja)
@@ -145,12 +145,18 @@ pub async fn lock_tag_catalog(connection: &mut PgConnection) -> sqlx::Result<i64
         .await
 }
 
-pub async fn insert_tag(connection: &mut PgConnection, ja: &str, en: &str) -> sqlx::Result<Tag> {
+pub async fn insert_tag(
+    connection: &mut PgConnection,
+    ja: &str,
+    en: &str,
+    category: &str,
+) -> sqlx::Result<Tag> {
     sqlx::query_as(
-        "INSERT INTO tags (name_ja, name_en) VALUES ($1, $2) RETURNING id, name_ja, name_en",
+        "INSERT INTO tags (name_ja, name_en, category) VALUES ($1, $2, $3) RETURNING id, name_ja, name_en, category",
     )
     .bind(ja)
     .bind(en)
+    .bind(category)
     .fetch_one(connection)
     .await
 }
@@ -209,6 +215,8 @@ pub async fn expire_records(pool: PgPool) {
             "DELETE FROM reports WHERE created_at < now() - interval '1 year'",
             "DELETE FROM moderation_actions WHERE created_at < now() - interval '1 year'",
             "DELETE FROM inquiries WHERE created_at < now() - interval '1 year'",
+            "DELETE FROM daily_translations WHERE day < (now() AT TIME ZONE 'UTC')::date - 30",
+            "DELETE FROM tag_requests WHERE resolved_at < now() - interval '1 year'",
             "DELETE FROM daily_posts WHERE day < (now() AT TIME ZONE 'UTC')::date - 30",
             "DELETE FROM account_withdrawals WHERE firebase_deleted_at < now() - interval '30 days'",
         ] {

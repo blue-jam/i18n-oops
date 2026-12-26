@@ -12,10 +12,28 @@ use crate::{
     store::posts as store,
 };
 
-pub async fn list(pool: &PgPool, after: Option<&str>, author: Option<&str>) -> Result<PostPage> {
+pub async fn list(
+    pool: &PgPool,
+    after: Option<&str>,
+    author: Option<&str>,
+    tags: &[Uuid],
+    popular: bool,
+) -> Result<PostPage> {
+    if tags.len() > api_policy::MAX_BASIC_TAGS as usize {
+        return Err("invalid_tags".into());
+    }
+    let (score, after) = if popular && let Some(cursor) = after {
+        let (score, after) = cursor.split_once(':').ok_or("invalid_cursor")?;
+        (
+            Some(score.parse::<i64>().map_err(|_| "invalid_cursor")?),
+            Some(after),
+        )
+    } else {
+        (None, after)
+    };
     let before = after.map(parse_cursor).transpose()?;
     let author = author.map(str::to_ascii_lowercase);
-    let mut items = store::list(pool, before, author.as_deref())
+    let mut items = store::list(pool, before, author.as_deref(), tags, popular, score)
         .await
         .map_err(db_error)?;
     items.retain(|item| {
@@ -25,10 +43,24 @@ pub async fn list(pool: &PgPool, after: Option<&str>, author: Option<&str>) -> R
             item.author.as_ref().map(|author| author.user_id.as_str()),
         )
     });
-    let mut preceding = before.map(|(date, id)| (date.unix_timestamp_nanos(), id.as_u128()));
+    let mut preceding = before.map(|(date, id)| {
+        (
+            score.unwrap_or(0),
+            date.unix_timestamp_nanos(),
+            id.as_u128(),
+        )
+    });
     for post in &items {
-        let key = (post.created_at.unix_timestamp_nanos(), post.id.as_u128());
-        if preceding.is_some_and(|previous| !api_policy::timeline_key_precedes(previous, key)) {
+        let key = (
+            post.score,
+            post.created_at.unix_timestamp_nanos(),
+            post.id.as_u128(),
+        );
+        if preceding.is_some_and(|previous| {
+            previous.0 < key.0
+                || (previous.0 == key.0
+                    && !api_policy::timeline_key_precedes((previous.1, previous.2), (key.1, key.2)))
+        }) {
             tracing::error!("Post timeline returned out-of-order results");
             return Err("database_unavailable".into());
         }
@@ -37,13 +69,18 @@ pub async fn list(pool: &PgPool, after: Option<&str>, author: Option<&str>) -> R
     let (length, has_more) = api_policy::page_size(items.len());
     items.truncate(length);
     let next_cursor = items.last().filter(|_| has_more).map(|item| {
-        format!(
+        let cursor = format!(
             "{}|{}",
             item.created_at
                 .format(&Rfc3339)
                 .expect("Post creation dates fit RFC 3339"),
             item.id
-        )
+        );
+        if popular {
+            format!("{}:{cursor}", item.score)
+        } else {
+            cursor
+        }
     });
     Ok(PostPage { items, next_cursor })
 }

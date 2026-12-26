@@ -124,24 +124,35 @@ pub async fn save_tag(
             }
         }
     } else {
-        if api_policy::decide_tag_save(false, Some(0), ja_metrics, en_metrics)
-            == TagSaveDecision::InvalidTag
-        {
-            return Err("invalid_tag".into());
-        }
-        let count = store::lock_tag_catalog(&mut tx).await.map_err(db_error)?;
-        match api_policy::decide_tag_save(false, Some(count), ja_metrics, en_metrics) {
-            TagSaveDecision::Insert => store::insert_tag(&mut tx, ja, en)
-                .await
-                .map_err(tag_error)?,
-            TagSaveDecision::TagLimit => return Err("tag_limit".into()),
-            TagSaveDecision::InvalidTag | TagSaveDecision::Update => {
-                return Err("invalid_tag".into());
-            }
-        }
+        insert_tag(&mut tx, ja, en, "issue").await?
     };
     tx.commit().await.map_err(db_error)?;
     Ok(tag)
+}
+
+pub(crate) async fn insert_tag(
+    connection: &mut sqlx::PgConnection,
+    ja: &str,
+    en: &str,
+    category: &str,
+) -> Result<Tag> {
+    let (ja, en) = (ja.trim(), en.trim());
+    let (ja_metrics, en_metrics) = (bounded_metrics(ja, 256), bounded_metrics(en, 256));
+    if api_policy::decide_tag_save(false, Some(0), ja_metrics, en_metrics)
+        == TagSaveDecision::InvalidTag
+    {
+        return Err("invalid_tag".into());
+    }
+    let count = store::lock_tag_catalog(connection)
+        .await
+        .map_err(db_error)?;
+    match api_policy::decide_tag_save(false, Some(count), ja_metrics, en_metrics) {
+        TagSaveDecision::Insert => store::insert_tag(connection, ja, en, category)
+            .await
+            .map_err(tag_error),
+        TagSaveDecision::TagLimit => Err("tag_limit".into()),
+        _ => Err("invalid_tag".into()),
+    }
 }
 
 fn tag_error(error: sqlx::Error) -> crate::service_error::ServiceError {

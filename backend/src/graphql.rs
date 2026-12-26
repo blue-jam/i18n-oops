@@ -53,6 +53,8 @@ pub struct PostQuery;
 pub struct PostMutation;
 pub struct ModerationQuery;
 pub struct ModerationMutation;
+pub struct CommunityQuery;
+pub struct CommunityMutation;
 
 #[Object]
 impl AccountQuery {
@@ -117,11 +119,15 @@ impl PostQuery {
         ctx: &Context<'_>,
         after: Option<String>,
         author: Option<String>,
+        tags: Option<Vec<Uuid>>,
+        popular: Option<bool>,
     ) -> Result<PostPage> {
         Ok(posts::list(
             &ctx.data::<App>()?.pool,
             after.as_deref(),
             author.as_deref(),
+            &tags.unwrap_or_default(),
+            popular.unwrap_or_default(),
         )
         .await?)
     }
@@ -202,5 +208,111 @@ impl ModerationMutation {
 
     async fn close_inquiry(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {
         Ok(moderation::close_inquiry(&ctx.data::<App>()?.pool, identity(ctx)?, id).await?)
+    }
+}
+
+#[Object]
+impl CommunityQuery {
+    async fn reactions(
+        &self,
+        ctx: &Context<'_>,
+        id: Uuid,
+    ) -> Result<Vec<crate::community::Reaction>> {
+        Ok(crate::community::reactions(&ctx.data::<App>()?.pool, id, ctx.data_opt()).await?)
+    }
+
+    #[graphql(complexity = "30 * child_complexity + 1")]
+    async fn tag_requests(&self, ctx: &Context<'_>) -> Result<Vec<crate::community::TagRequest>> {
+        Ok(crate::community::tag_requests(&ctx.data::<App>()?.pool, identity(ctx)?).await?)
+    }
+
+    async fn translations(
+        &self,
+        ctx: &Context<'_>,
+        id: Uuid,
+    ) -> Result<Vec<crate::translations::Translation>> {
+        Ok(crate::translations::public(&ctx.data::<App>()?.pool, id).await?)
+    }
+
+    #[graphql(complexity = "20 * child_complexity + 1")]
+    async fn pending_translations(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Vec<crate::translations::PendingTranslation>> {
+        Ok(crate::translations::pending(&ctx.data::<App>()?.pool, identity(ctx)?).await?)
+    }
+}
+
+#[Object]
+impl CommunityMutation {
+    async fn react(
+        &self,
+        ctx: &Context<'_>,
+        id: Uuid,
+        kind: crate::community::ReactionKind,
+        selected: bool,
+    ) -> Result<bool> {
+        Ok(
+            crate::community::react(&ctx.data::<App>()?.pool, identity(ctx)?, id, kind, selected)
+                .await?,
+        )
+    }
+
+    async fn request_tag(
+        &self,
+        ctx: &Context<'_>,
+        name: String,
+        category: crate::community::TagCategory,
+        reason: String,
+    ) -> Result<bool> {
+        Ok(crate::community::request_tag(
+            &ctx.data::<App>()?.pool,
+            identity(ctx)?,
+            &name,
+            category,
+            &reason,
+        )
+        .await?)
+    }
+
+    async fn review_tag(
+        &self,
+        ctx: &Context<'_>,
+        id: Uuid,
+        decision: crate::community::TagDecision,
+    ) -> Result<bool> {
+        Ok(
+            crate::community::review_tag(&ctx.data::<App>()?.pool, identity(ctx)?, id, decision)
+                .await?,
+        )
+    }
+
+    async fn request_translation(
+        &self,
+        ctx: &Context<'_>,
+        id: Uuid,
+        language: String,
+    ) -> Result<bool> {
+        Ok(
+            crate::translations::request(&ctx.data::<App>()?.pool, identity(ctx)?, id, &language)
+                .await?,
+        )
+    }
+
+    async fn finish_translation(
+        &self,
+        ctx: &Context<'_>,
+        id: Uuid,
+        language: String,
+        text: Option<crate::translations::TranslationText>,
+    ) -> Result<bool> {
+        Ok(crate::translations::finish(
+            &ctx.data::<App>()?.pool,
+            identity(ctx)?,
+            id,
+            &language,
+            text,
+        )
+        .await?)
     }
 }

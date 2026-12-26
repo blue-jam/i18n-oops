@@ -70,6 +70,11 @@ pub enum RestrictedOperation {
     DismissReport,
     SaveTag,
     CloseInquiry,
+    React,
+    RequestTag,
+    ReviewTags,
+    RequestTranslation,
+    ReviewTranslations,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +109,79 @@ pub enum TagSaveDecision {
     TagLimit,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TranslationState {
+    Missing,
+    Pending,
+    Failed,
+    Published,
+}
+
+pub fn translation_state(status: Option<&str>) -> (state: TranslationState)
+    ensures
+        (state == TranslationState::Pending) == (status is Some && status->Some_0@ == "pending"@),
+        (state == TranslationState::Published) == (status is Some && status->Some_0@ == "published"@),
+{
+    let Some(value) = status else {
+        return TranslationState::Missing;
+    };
+    if value == "pending" {
+        TranslationState::Pending
+    } else if value == "published" {
+        TranslationState::Published
+    } else if value == "failed" {
+        TranslationState::Failed
+    } else {
+        TranslationState::Missing
+    }
+}
+
+/// A retry consumes quota only when it moves a missing or failed translation into the queue.
+pub fn translation_needs_intake(state: TranslationState) -> (needed: bool)
+    ensures needed == (state == TranslationState::Missing || state == TranslationState::Failed),
+{
+    matches!(state, TranslationState::Missing | TranslationState::Failed)
+}
+
+pub fn translation_can_finish(visible: bool, state: TranslationState) -> (allowed: bool)
+    ensures allowed == (visible && state == TranslationState::Pending),
+{
+    visible && matches!(state, TranslationState::Pending)
+}
+
+pub fn translation_queue_has_room(pending: i64, limit: i64) -> (allowed: bool)
+    ensures allowed == (0 <= pending < limit),
+{
+    pending >= 0 && pending < limit
+}
+
+/// Model one language on a post under the shared post lock. Deletion removes the
+/// row and its translation in both serialization orders.
+proof fn translation_delete_and_finish(
+    before: Option<TranslationState>,
+    finish: TranslationState,
+)
+    requires finish == TranslationState::Published || finish == TranslationState::Failed
+    ensures
+        translation_delete_model(translation_finish_model(before, finish))
+            == translation_finish_model(translation_delete_model(before), finish),
+        translation_delete_model(translation_finish_model(before, finish)).is_none(),
+        translation_finish_model(Some(TranslationState::Published), finish)
+            == Some(TranslationState::Published),
+{
+}
+
+spec fn translation_finish_model(before: Option<TranslationState>, finish: TranslationState) -> Option<TranslationState> {
+    match before {
+        Some(TranslationState::Pending) => Some(finish),
+        _ => before,
+    }
+}
+
+spec fn translation_delete_model(_before: Option<TranslationState>) -> Option<TranslationState> {
+    None
+}
+
 /// 操作に必要なロールを返す
 ///
 /// 利用者の操作には `member`、通報・問い合わせ・モデレーションの操作には `admin` を要求する。
@@ -116,12 +194,17 @@ pub fn required_role(operation: RestrictedOperation) -> (role: &'static str)
         | RestrictedOperation::DeletePost
         | RestrictedOperation::SetPostTags
         | RestrictedOperation::UpdateProfile
+        | RestrictedOperation::React
+        | RestrictedOperation::RequestTag
+        | RestrictedOperation::RequestTranslation
         | RestrictedOperation::ReportPost => "member",
         RestrictedOperation::ListReports
         | RestrictedOperation::ListInquiries
         | RestrictedOperation::HidePost
         | RestrictedOperation::DismissReport
         | RestrictedOperation::SaveTag
+        | RestrictedOperation::ReviewTags
+        | RestrictedOperation::ReviewTranslations
         | RestrictedOperation::CloseInquiry => "admin",
     }
 }

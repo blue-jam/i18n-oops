@@ -18,26 +18,48 @@ pub async fn list(
     pool: &PgPool,
     before: Option<(OffsetDateTime, Uuid)>,
     author: Option<&str>,
+    tags: &[Uuid],
+    popular: bool,
+    score: Option<i64>,
 ) -> sqlx::Result<Vec<Post>> {
     let (date, id) = before.unzip();
+    let score_sql = if popular {
+        "(extract(epoch FROM p.created_at) +
+          604800 * ln(1 + (SELECT count(*) FROM reactions r WHERE r.post_id = p.id)))::bigint"
+    } else {
+        "0::bigint"
+    };
     let statement = format!(
-        "SELECT {POST_FIELDS} FROM posts p
-         WHERE p.hidden_at IS NULL
-         AND ($1::timestamptz IS NULL OR (p.created_at, p.id) < ($1, $2::uuid))
-         AND ($3::text IS NULL OR p.owner_uid = (SELECT firebase_uid FROM profiles WHERE user_id = $3))
-         ORDER BY p.created_at DESC, p.id DESC LIMIT 13"
+        "WITH candidates AS (
+             SELECT p.id, p.created_at, {score_sql} AS score FROM posts p
+             WHERE p.hidden_at IS NULL
+             AND ($3::text IS NULL OR p.owner_uid = (SELECT firebase_uid FROM profiles WHERE user_id = $3))
+             AND NOT EXISTS (
+                 SELECT 1 FROM unnest($4::uuid[]) AS wanted(id)
+                 WHERE NOT EXISTS (SELECT 1 FROM post_tags WHERE post_id = p.id AND tag_id = wanted.id)
+             )
+         ), page AS (
+             SELECT id, score, created_at FROM candidates
+             WHERE $1::timestamptz IS NULL OR (score, created_at, id) < (COALESCE($5::bigint, 0), $1, $2::uuid)
+             ORDER BY score DESC, created_at DESC, id DESC LIMIT 13
+         )
+         SELECT {POST_FIELDS}, page.score FROM page JOIN posts p ON p.id = page.id
+         ORDER BY page.score DESC, p.created_at DESC, p.id DESC"
     );
     sqlx::query_as(&statement)
         .bind(date)
         .bind(id)
         .bind(author)
+        .bind(tags)
+        .bind(score)
         .fetch_all(pool)
         .await
 }
 
 pub async fn public_post(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Post>> {
-    let statement =
-        format!("SELECT {POST_FIELDS} FROM posts p WHERE p.id = $1 AND p.hidden_at IS NULL");
+    let statement = format!(
+        "SELECT {POST_FIELDS}, 0::bigint AS score FROM posts p WHERE p.id = $1 AND p.hidden_at IS NULL"
+    );
     sqlx::query_as(&statement)
         .bind(id)
         .fetch_optional(pool)

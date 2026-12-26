@@ -200,3 +200,5 @@ textarea { resize: vertical; }
   .notice:not(.notice-success) { background: var(--yellow); color: var(--ink); }
   .button-primary:hover:not(:disabled) { background: #c5f0cf; }
 }
+
+.button[aria-current="true"] { background: var(--tint); border-color: var(--accent); }

@@ -1,6 +1,6 @@
-# R1 APIで守る性質
+# APIで守る性質
 
-現行のGraphQL 18操作と、バックエンドのHTTP 4経路を対象にします。ブラウザが使う同一オリジンの `/api` は、対応するHTTP行に記載します。公開前のレビューでは、操作できる人、成功時の結果、拒否や再試行時の扱いを確認できます。
+現行のGraphQL 27操作と、バックエンドのHTTP 4経路を対象にします。ブラウザが使う同一オリジンの `/api` は、対応するHTTP行に記載します。公開前のレビューでは、操作できる人、成功時の結果、拒否や再試行時の扱いを確認できます。
 
 ## 共通ルール
 
@@ -13,13 +13,17 @@
 
 | API | 守る性質 | Verusで確認する業務判断 |
 | --- | --- | --- |
-| `posts` | 誰でも公開中の投稿を取得できる。指定された投稿者だけに絞り込める。新着順に、同時刻は投稿IDの降順で返す。1ページは12件までで、続きがあるときだけ末尾のカーソルを返す。不正なカーソルは拒否する。複雑度の12件分の加算は投稿の選択項目に適用する。 | `listed_post_visible`、`page_size`、`timeline_key_precedes`（日時・IDの厳密な降順とカーソル境界の比較）。SQLの取得順・投稿者抽出・ページ間の連続性は結合テストで確認する。 |
+| `posts` | 誰でも公開中の投稿を取得できる。指定された投稿者だけに絞り込める。新着順に、同時刻は投稿IDの降順で返す。1ページは12件までで、続きがあるときだけ末尾のカーソルを返す。不正なカーソルは拒否する。選択タグはAND条件。人気順はリアクションによる加点を加えたキーを使う。複雑度の12件分の加算は投稿の選択項目に適用する。 | `listed_post_visible`、`page_size`、`timeline_key_precedes`（日時・IDの厳密な降順とカーソル境界の比較）。SQLの取得順・投稿者抽出・ページ間の連続性は結合テストで確認する。 |
 | `post` | 誰でも公開中の投稿をIDで取得できる。非表示・削除済み・存在しないIDには `null` を返す。画像は投稿内の順序で返す。 | `public_post_visible` |
 | `account` | 未ログインなら `null` を返す。ログイン済みなら自分のUIDの状態を返し、現在有効な利用者の場合だけプロフィールと既定の投稿言語を含める。管理者・無効化済み・退会済み・未登録は状態を区別する。 | `account_status` |
 | `profile` | 誰でも、形式が正しいユーザーIDから公開表示名とユーザーIDを取得できる。大文字・小文字を区別しない。形式不正または対象が存在しないときは `null` を返す。 | `valid_user_id` |
 | `tags` | 誰でも基本タグのIDと日英の名前を取得できる。英語名順で最大100件を返す。 | 最大100件の登録判断を `can_add_basic_tag` で確認する。一覧の公開範囲と並び順は結合テストの対象。 |
 | `reports` | 有効な管理者だけが、公開中の投稿への未対応の通報を古い順に最大30件取得できる。 | `required_role`、`has_enabled_role`、`pending_review` |
 | `inquiries` | 有効な管理者だけが、未対応の問い合わせと返信先を古い順に最大30件取得できる。 | `required_role`、`has_enabled_role`、`pending_review` |
+| `reactions` | 公開中の投稿について種類別件数と、認証済みなら本人の付与状態を返す。ゼロ件の種類は省略する。 | 公開範囲・集計・本人フラグを結合テストで確認する。 |
+| `tagRequests` | 有効な管理者だけが未処理のタグ申請を古い順に最大30件取得できる。 | `required_role`、`has_enabled_role` |
+| `translations` | 公開中の投稿の翻訳状態と公開済みの訳文を、ログイン不要で返す。 | 公開範囲と保存された訳文の取得を結合テストで確認する。 |
+| `pendingTranslations` | 有効な管理者だけが公開中の投稿の未処理依頼を古い順に最大20件取得できる。 | `required_role`、`has_enabled_role` |
 
 ## GraphQLの書き込み
 
@@ -36,13 +40,18 @@
 | `saveTag` | 有効な管理者は基本タグを作成・改名できる。日英それぞれ空白を除いて1〜50書記素、最大256バイト。同じ言語の同名タグは拒否する。100件に達したら新規作成を拒否し、既存タグの改名は引き続き受け付ける。改名でタグIDと投稿との関連は維持する。 | `required_role`、`has_enabled_role`、`text_within_limits`、`can_add_basic_tag` |
 | `sendInquiry` | 未ログインでも送信できる。メールアドレスを形式検査し、最大254バイトとする。本文は空白を除いて1〜2,000書記素、最大8,192バイト。受付判定の時点で、過去1時間の記録が60件あれば拒否する。確認済みの記録も件数に含める。 | `inquiry_address_allowed`、`text_within_limits`、`can_accept_inquiry` |
 | `closeInquiry` | 有効な管理者は未対応の問い合わせを確認済みにできる。返信先と本文は維持する。確認済みになった問い合わせは未対応一覧から外し、再実行では `false` を返す。 | `required_role`、`has_enabled_role`、`pending_review` |
+| `react` | 有効な利用者だけが公開中の投稿に種類別に付与・取り消しができる。同じ指定の再送で件数は増えない。投稿削除・利用者の退会時に関連行を削除する。 | `required_role`、`has_enabled_role`。一意制約と連鎖削除は結合テストで確認する。 |
+| `requestTag` | 有効な利用者だけが、名称・分類・理由を指定して申請できる。 | `required_role`、`has_enabled_role`、`text_within_limits` |
+| `reviewTag` | 有効な管理者だけが未処理の申請を承認・統合・却下できる。同時処理では1件だけ確定する。承認時は分類を引き継ぎ、既存のタグ上限と日英名称の制約を適用する。 | `required_role`、`has_enabled_role`、`decide_tag_save` |
+| `requestTranslation` | 有効な利用者だけが公開中の投稿の別言語への翻訳を依頼できる。保留中や公開済みなら枠を消費せず成功を返す。失敗後の再依頼は新規受付と同じ上限を適用する。 | `required_role`、`has_enabled_role`、`translation_needs_intake`、`next_daily_count`、`translation_queue_has_room` |
+| `finishTranslation` | 有効な管理者だけが公開中の投稿の保留中翻訳を公開、または失敗として記録できる。本文と画像の並びに対応する代替テキストを検査する。原文や公開済み翻訳は変更しない。投稿の削除と同じ行ロックを使い、削除済み投稿には結果を残さない。 | `translation_can_finish`、`translation_delete_and_finish`、`required_role`、`validate_post_content`。実際のSQLの競合は結合テストで確認する。 |
 
 ## HTTP
 
 | API | 守る性質 | 検証箇所 |
 | --- | --- | --- |
 | `GET /health` | プロセスが要求に応答できるとき、本文なしの `204` を返す。DBの稼働判定は別の運用チェックで扱う。 | HTTP契約を結合テストで確認する。 |
-| `POST /graphql` | 認証済みのリクエストだけに利用者情報を渡す。公開操作は未ログインでも使える。JSON本文は16,384バイトまで、クエリの深さは8、複雑度は200まで。ブラウザは `POST /api/graphql` を使う。 | 操作ごとの業務判断は上の表、認証・転送・上限はHTTP境界として確認する。 |
+| `POST /graphql` | 認証済みのリクエストだけに利用者情報を渡す。公開操作は未ログインでも使える。JSON本文は128 KiBまで、クエリの深さは8、複雑度は200まで。ブラウザは `POST /api/graphql` を使う。 | 操作ごとの業務判断は上の表、認証・転送・上限はHTTP境界として確認する。 |
 | `POST /posts` | 有効な利用者だけが、日次上限内で投稿できる。UTC日付とUIDごとに成功した投稿を1件数え、失敗時は枠を戻す。JPEG・PNG・WebPを1〜4枚、1枚10,000,000バイトまで受け付ける。本文は1〜1,000書記素、最大16,384バイト。代替テキストは画像ごとに1欄あり、空欄可、最大500書記素・4,096バイト。画像とタグを含めて保存に成功したときだけ `201` を返す。ブラウザは `POST /api/posts` を使う。 | `required_role`、`has_enabled_role`、`next_daily_count`、`image_fields_complete`、`upload_chunk_fits`、`image_dimensions_allowed`、`text_within_limits`、`supported_language`、`tag_selection_allowed` |
 | `GET /images/{id}/{variant}` | 公開中の投稿に属する画像の `full.jpg` または `thumb.jpg` を、キャッシュ禁止のJPEGとして返す。存在しない画像・非公開の画像・未対応の種類は取得を拒否する。ブラウザは `GET /api/images/{id}/{variant}` を使う。 | `image_variant`、`public_post_visible`。配信ヘッダーと実データは結合テストで確認する。 |
 

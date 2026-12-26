@@ -41,6 +41,19 @@ type Mutation {
 	saveTag(id: UUID, nameJa: String!, nameEn: String!): Tag!
 	sendInquiry(replyTo: String!, body: String!): Boolean!
 	closeInquiry(id: UUID!): Boolean!
+	react(id: UUID!, kind: ReactionKind!, selected: Boolean!): Boolean!
+	requestTag(name: String!, category: TagCategory!, reason: String!): Boolean!
+	reviewTag(id: UUID!, decision: TagDecision!): Boolean!
+	requestTranslation(id: UUID!, language: String!): Boolean!
+	finishTranslation(id: UUID!, language: String!, text: TranslationText): Boolean!
+}
+
+type PendingTranslation {
+	postId: UUID!
+	body: String!
+	originalLanguage: String!
+	language: String!
+	alts: [String!]!
 }
 
 type Post {
@@ -71,13 +84,29 @@ type Profile {
 }
 
 type Query {
-	posts(after: String, author: String): PostPage!
+	posts(after: String, author: String, tags: [UUID!], popular: Boolean): PostPage!
 	post(id: UUID!): Post
 	account: Account
 	profile(userId: String!): Profile
 	tags: [Tag!]!
 	reports: [Report!]!
 	inquiries: [Inquiry!]!
+	reactions(id: UUID!): [Reaction!]!
+	tagRequests: [TagRequest!]!
+	translations(id: UUID!): [Translation!]!
+	pendingTranslations: [PendingTranslation!]!
+}
+
+type Reaction {
+	kind: String!
+	count: Int!
+	selected: Boolean!
+}
+
+enum ReactionKind {
+	LIKE
+	RELATE
+	LEARN
 }
 
 type Report {
@@ -92,6 +121,47 @@ type Tag {
 	id: UUID!
 	nameJa: String!
 	nameEn: String!
+	category: String!
+}
+
+enum TagCategory {
+	ISSUE
+	MEDIUM
+	CONTEXT
+	REGION
+	LANGUAGE
+}
+
+input TagDecision @oneOf {
+	approve: TagNames
+	merge: UUID
+	reject: Boolean
+}
+
+input TagNames {
+	nameJa: String!
+	nameEn: String!
+}
+
+type TagRequest {
+	id: UUID!
+	name: String!
+	category: String!
+	reason: String!
+}
+
+type Translation {
+	language: String!
+	status: String!
+	body: String
+	alts: [String!]
+	machine: Boolean
+}
+
+input TranslationText {
+	body: String!
+	alts: [String!]!
+	machine: Boolean!
 }
 
 """
@@ -110,6 +180,10 @@ scalar UUID
 Directs the executor to include this field or fragment only when the `if` argument is true.
 """
 directive @include(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+"""
+Indicates that an Input Object is a OneOf Input Object (and thus requires exactly one of its field be provided)
+"""
+directive @oneOf on INPUT_OBJECT
 """
 Directs the executor to skip this field or fragment when the `if` argument is true.
 """

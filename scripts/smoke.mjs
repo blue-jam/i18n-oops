@@ -71,7 +71,7 @@ try {
   const oversizedGraphQL = await fetch(`${origin}/api/graphql`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query: "{ account { status } }" + " ".repeat(16_384) }),
+    body: JSON.stringify({ query: "{ account { status } }" + " ".repeat(128 * 1024) }),
   });
   assert.equal(oversizedGraphQL.status, 413);
 
@@ -118,7 +118,7 @@ try {
   forbidden(await graphql(adminRead, {}, authorization));
   assert.deepEqual((await graphql(adminRead, {}, adminAuthorization)).data.reports, []);
 
-  const firstTag = (await graphql("{ tags { id } }")).data.tags[0].id;
+  const [{ id: firstTag }, { id: secondTag }] = (await graphql("{ tags { id } }")).data.tags;
   const badTag = "00000000-0000-4000-8000-000000000001";
   assert.equal((await publish("Unknown tag", authorization, png, [badTag])).status, 400);
   assert.equal((await publish("Anonymous post", {})).status, 403);
@@ -280,6 +280,107 @@ try {
     ["accepted", "inquiry_limit"]);
   assert.equal(sql("SELECT count(*) FROM inquiries"), "60");
 
+  const react = "mutation($id:UUID!,$kind:ReactionKind!,$selected:Boolean!){react(id:$id,kind:$kind,selected:$selected)}";
+  const reactions = "query($id:UUID!){reactions(id:$id){kind count selected}}";
+  const like = { id, kind: "LIKE", selected: true };
+  forbidden(await graphql(react, like));
+  forbidden(await graphql(react, like, adminAuthorization));
+  const repeatedLikes = await Promise.all([
+    graphql(react, like, otherAuthorization), graphql(react, like, otherAuthorization),
+  ]);
+  assert.ok(repeatedLikes.every((result) => result.data?.react === true));
+  assert.equal((await graphql(react, { ...like, kind: "RELATE" }, otherAuthorization)).data.react, true);
+  assert.equal((await graphql(react, { ...like, kind: "LEARN" }, authorization)).data.react, true);
+  const counts = (await graphql(reactions, { id })).data.reactions;
+  assert.deepEqual(counts.map(({ kind, count, selected }) => [kind, count, selected]).sort(),
+    [["learn", 1, false], ["like", 1, false], ["relate", 1, false]]);
+  assert.equal((await graphql(reactions, { id }, otherAuthorization)).data.reactions.find(({ kind }) => kind === "like").selected, true);
+  assert.equal((await graphql(react, { ...like, selected: false }, otherAuthorization)).data.react, true);
+
+  const discover = "query($after:String,$tags:[UUID!],$popular:Boolean){posts(after:$after,tags:$tags,popular:$popular){items{id} nextCursor}}";
+  assert.equal((await graphql(editTags, { id, tags: [firstTag, secondTag] }, authorization)).data.setPostTags, true);
+  assert.deepEqual((await graphql(discover, { tags: [firstTag, secondTag] })).data.posts.items, [{ id }]);
+  assert.deepEqual((await graphql(discover, { tags: [firstTag, badTag] })).data.posts.items, []);
+  assert.equal((await graphql(editTags, { id, tags: [firstTag] }, authorization)).data.setPostTags, true);
+  const popular = (await graphql(discover, { popular: true })).data.posts;
+  assert.equal(popular.items[0].id, id);
+  const nextPopular = (await graphql(discover, { popular: true, after: popular.nextCursor })).data.posts;
+  assert.equal(new Set([...popular.items, ...nextPopular.items].map(({ id }) => id)).size, 21);
+  assert.match(await (await fetch(`${origin}/en/tags`)).text(), /Browse tags/);
+
+  const requestTag = "mutation($name:String!){requestTag(name:$name,category:REGION,reason:\"Useful for regional examples\")}";
+  const tagQueue = "{tagRequests{id name category reason}}";
+  const reviewTag = "mutation($id:UUID!,$decision:TagDecision!){reviewTag(id:$id,decision:$decision)}";
+  forbidden(await graphql(requestTag, { name: "Test" }));
+  forbidden(await graphql(tagQueue, {}, otherAuthorization));
+  for (const name of ["Approve this", "Merge this", "Reject this"]) {
+    assert.equal((await graphql(requestTag, { name }, otherAuthorization)).data.requestTag, true);
+  }
+  const requests = (await graphql(tagQueue, {}, adminAuthorization)).data.tagRequests;
+  assert.equal(requests.length, 3);
+  const approve = { id: requests[0].id, decision: { approve: { nameJa: "テスト地域", nameEn: "Test region" } } };
+  forbidden(await graphql(reviewTag, approve, otherAuthorization));
+  const decisions = await Promise.all([graphql(reviewTag, approve, adminAuthorization), graphql(reviewTag, approve, adminAuthorization)]);
+  assert.deepEqual(decisions.map(({ data }) => data.reviewTag).sort(), [false, true]);
+  assert.equal((await graphql(reviewTag, { id: requests[1].id, decision: { merge: firstTag } }, adminAuthorization)).data.reviewTag, true);
+  assert.equal((await graphql(reviewTag, { id: requests[2].id, decision: { reject: true } }, adminAuthorization)).data.reviewTag, true);
+  assert.deepEqual((await graphql(tagQueue, {}, adminAuthorization)).data.tagRequests, []);
+  assert.equal(sql("SELECT category FROM tags WHERE name_en = 'Test region'"), "region");
+
+  const requestTranslation = "mutation($id:UUID!,$language:String!){requestTranslation(id:$id,language:$language)}";
+  const finishTranslation = "mutation($id:UUID!,$language:String!,$text:TranslationText){finishTranslation(id:$id,language:$language,text:$text)}";
+  const translationQueue = "{pendingTranslations{postId language originalLanguage body alts}}";
+  const readTranslation = "query($id:UUID!){translations(id:$id){language status body alts machine}}";
+  const target = { id, language: "ja" };
+  forbidden(await graphql(requestTranslation, target));
+  forbidden(await graphql(requestTranslation, target, adminAuthorization));
+  forbidden(await graphql(translationQueue, {}, authorization));
+  forbidden(await graphql(finishTranslation, target, otherAuthorization));
+  assert.equal((await graphql(requestTranslation, { ...target, language: "en" }, authorization)).errors[0].message, "invalid_language");
+  const sameTranslation = await Promise.all([
+    graphql(requestTranslation, target, authorization), graphql(requestTranslation, target, otherAuthorization),
+  ]);
+  assert.ok(sameTranslation.every((result) => result.data?.requestTranslation === true));
+  assert.equal(sql("SELECT sum(count) FROM daily_translations"), "1");
+  assert.equal((await graphql(translationQueue, {}, adminAuthorization)).data.pendingTranslations[0].postId, id);
+  assert.equal((await graphql(readTranslation, { id })).data.translations[0].status, "pending");
+
+  sql("UPDATE site_settings SET pending_translation_limit = 2");
+  const lastSlot = await Promise.all([ids[1], ids[2]].map((id) => graphql(requestTranslation, { ...target, id }, authorization)));
+  assert.deepEqual(lastSlot.map((result) => result.data?.requestTranslation ? "accepted" : result.errors[0].message).sort(),
+    ["accepted", "translation_queue_full"]);
+  sql("UPDATE site_settings SET pending_translation_limit = 100");
+  const pendingId = lastSlot[0].data?.requestTranslation ? ids[1] : ids[2];
+  assert.equal((await graphql(finishTranslation, { ...target, id: pendingId }, adminAuthorization)).data.finishTranslation, true);
+  assert.equal((await graphql(readTranslation, { id: pendingId })).data.translations[0].status, "failed");
+  assert.equal((await graphql(query, { id: pendingId })).data.post.body.startsWith("Case "), true);
+  const used = sql("SELECT count FROM daily_translations WHERE member_uid = 'local-test-member'");
+  sql(`UPDATE site_settings SET daily_translation_limit = ${used}`);
+  assert.equal((await graphql(requestTranslation, { ...target, id: pendingId }, authorization)).errors[0].message, "translation_daily_limit");
+  sql("UPDATE site_settings SET daily_translation_limit = 20");
+  assert.equal((await graphql(requestTranslation, { ...target, id: pendingId }, authorization)).data.requestTranslation, true);
+
+  const resultText = { body: "日付形式の間違い", alts: ["最初の画像", "次の画像"], machine: true };
+  assert.equal((await graphql(finishTranslation, { ...target, text: { ...resultText, alts: [] } }, adminAuthorization)).errors[0].message, "invalid_alt");
+  assert.equal((await graphql(finishTranslation, { ...target, text: resultText }, adminAuthorization)).data.finishTranslation, true);
+  assert.equal((await graphql(finishTranslation, target, adminAuthorization)).data.finishTranslation, false);
+  assert.equal((await graphql(requestTranslation, target, authorization)).data.requestTranslation, true);
+  assert.deepEqual((await graphql(readTranslation, { id })).data.translations, [{ language: "ja", status: "published", ...resultText }]);
+  const translatedPage = await (await fetch(`${origin}/ja/posts/${id}`)).text();
+  assert.match(translatedPage, /日付形式の間違い/);
+  assert.match(translatedPage, /alt="最初の画像"/);
+  assert.match(translatedPage, /機械翻訳/);
+  assert.match(await (await fetch(`${origin}/ja/posts/${id}?view=original`)).text(), /alt="First screenshot"/);
+
+  const contested = { ...target, id: pendingId, text: { ...resultText, alts: ["最初の画像"] } };
+  const [, deletion] = await Promise.all([
+    graphql(finishTranslation, contested, adminAuthorization), graphql(remove, { id: pendingId }, authorization),
+  ]);
+  assert.equal(deletion.data.deletePost, true);
+  assert.deepEqual((await graphql(readTranslation, { id: pendingId })).data.translations, []);
+  assert.equal(sql(`SELECT count(*) FROM translations WHERE post_id = '${pendingId}'`), "0");
+
+
   const saveTag = "mutation($id:UUID,$ja:String!,$en:String!){saveTag(id:$id,nameJa:$ja,nameEn:$en){id nameJa nameEn}}";
   const comparison = { ja: "比較", en: "Comparison" };
   forbidden(await graphql(saveTag, comparison, authorization));
@@ -288,7 +389,7 @@ try {
   const updated = (await graphql(saveTag, { id: inserted.id, ja: "比較例", en: "Comparisons" }, adminAuthorization)).data.saveTag;
   assert.deepEqual(updated, { id: inserted.id, nameJa: "比較例", nameEn: "Comparisons" });
   assert.equal((await graphql(saveTag, { id: badTag, ...comparison }, adminAuthorization)).errors[0].message, "invalid_tag");
-  sql("INSERT INTO tags (name_ja, name_en) SELECT 'テスト' || n, 'Test ' || n FROM generate_series(1,92) n");
+  sql("INSERT INTO tags (name_ja, name_en) SELECT 'テスト' || n, 'Test ' || n FROM generate_series(1,91) n");
   const catalog = await Promise.all([
     graphql(saveTag, { ja: "上限1", en: "Limit 1" }, adminAuthorization),
     graphql(saveTag, { ja: "上限2", en: "Limit 2" }, adminAuthorization),
@@ -318,14 +419,18 @@ try {
   const otherId = (await another.json()).id;
   forbidden(await graphql("mutation{withdraw}"));
   forbidden(await graphql("mutation{withdraw}", {}, adminAuthorization));
+  assert.equal((await graphql(react, { ...like, id: ids[3] }, otherAuthorization)).data.react, true);
+  assert.equal((await graphql(requestTranslation, { ...target, id: otherId }, otherAuthorization)).data.requestTranslation, true);
   assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
   assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
+  assert.deepEqual((await graphql(reactions, { id: ids[3] })).data.reactions, []);
+  assert.deepEqual((await graphql(readTranslation, { id: otherId })).data.translations, []);
   assert.equal((await graphql(profileRead, { id: remainingHeaders === otherAuthorization ? remainingId : "mixed_id" })).data.profile, null);
   assert.equal((await graphql(query, { id: otherId })).data.post, null);
   assert.equal((await graphql(access, {}, otherAuthorization)).data.account.status, "WITHDRAWN");
   forbidden(await graphql(register, { id: "retry-signup", name: "Retry" }, otherAuthorization));
 
-  console.log("Registration, account separation, moderation, inquiry, tags, profiles, timelines, quota, withdrawal, images and SSR passed.");
+  console.log("Registration, account separation, moderation, inquiries, tags, profiles, timelines, reactions, translations, quotas, withdrawal, images and SSR passed.");
 } finally {
   for (const id of ids) await graphql(remove, { id }, authorization);
 }

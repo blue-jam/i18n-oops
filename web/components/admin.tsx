@@ -10,6 +10,9 @@ import {
   OpenInquiriesDocument, OpenReportsDocument, PostDetailDocument, SaveTagDocument,
   type BasicTagsQuery, type OpenInquiriesQuery, type OpenReportsQuery, type PostDetailQuery,
 } from "@/lib/generated";
+import { communityMessages } from "@/lib/community-messages";
+import { OpenTagRequestsDocument, OpenTranslationsDocument, type OpenTagRequestsQuery, type OpenTranslationsQuery } from "@/lib/generated";
+import { TagReview, TranslationReview } from "./admin-community";
 import { requestGraphQL } from "@/lib/graphql";
 import { messages, type Locale } from "@/lib/messages";
 import { reviewMessages } from "@/lib/review-messages";
@@ -23,8 +26,8 @@ export function AdminPanel({ locale }: { locale: Locale }) {
   </SignIn>;
 }
 
-const sections = ["reports", "inquiries", "tags"] as const;
-type Queue = OpenReportsQuery & OpenInquiriesQuery & BasicTagsQuery;
+const sections = ["reports", "inquiries", "tags", "tagRequests", "translations"] as const;
+type Queue = OpenReportsQuery & OpenInquiriesQuery & BasicTagsQuery & OpenTagRequestsQuery & OpenTranslationsQuery;
 type Target = NonNullable<PostDetailQuery["post"]>;
 
 function Dashboard({ locale, user }: { locale: Locale; user: User }) {
@@ -43,12 +46,14 @@ function Dashboard({ locale, user }: { locale: Locale; user: User }) {
     async function load() {
       try {
         const token = await user.getIdToken();
-        const [reports, inquiries, tags] = await Promise.all([
+        const [reports, inquiries, tags, tagRequests, translations] = await Promise.all([
           requestGraphQL<OpenReportsQuery>(OpenReportsDocument, {}, undefined, token),
           requestGraphQL<OpenInquiriesQuery>(OpenInquiriesDocument, {}, undefined, token),
           requestGraphQL<BasicTagsQuery>(BasicTagsDocument),
+          requestGraphQL<OpenTagRequestsQuery>(OpenTagRequestsDocument, {}, undefined, token),
+          requestGraphQL<OpenTranslationsQuery>(OpenTranslationsDocument, {}, undefined, token),
         ]);
-        if (active) setQueue({ ...reports, ...inquiries, ...tags });
+        if (active) setQueue({ ...reports, ...inquiries, ...tags, ...tagRequests, ...translations });
       } catch (error) {
         if (!active) return;
         setQueue(undefined);
@@ -132,7 +137,7 @@ function Dashboard({ locale, user }: { locale: Locale; user: User }) {
     <h1>{review.admin}</h1>
     <div className="actions admin-navigation" role="group" aria-label={review.admin}>
       {sections.map((item) => <button key={item} type="button" className="button" aria-pressed={section === item}
-        disabled={busy} onClick={() => { setSection(item); setMessage(""); }}>{review[item]}</button>)}
+        disabled={busy} onClick={() => { setSection(item); setMessage(""); }}>{item === "tagRequests" || item === "translations" ? communityMessages[locale][item] : review[item]}</button>)}
     </div>
     <p className="status" role="status">{message}</p>
     {section === "reports" && <>
@@ -185,6 +190,8 @@ function Dashboard({ locale, user }: { locale: Locale; user: User }) {
         </ul>
       )}
     </section>}
+    {section === "tagRequests" && <TagReview locale={locale} requests={queue.tagRequests} tags={queue.tags} busy={busy} change={change} />}
+    {section === "translations" && <TranslationReview locale={locale} requests={queue.pendingTranslations} busy={busy} change={change} />}
     {section === "tags" && <section className="panel">
       <h2>{text.adminTags}</h2>
       <details className="review-entry">

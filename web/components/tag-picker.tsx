@@ -8,7 +8,7 @@ import { requestGraphQL } from "@/lib/graphql";
 import type { Locale } from "@/lib/messages";
 import { reviewMessages } from "@/lib/review-messages";
 
-export type BasicTag = BasicTagsQuery["tags"][number];
+export type BasicTag = Pick<BasicTagsQuery["tags"][number], "id" | "nameJa" | "nameEn">;
 const tagLimit = 10;
 
 export function TagList({ locale, tags }: { locale: Locale; tags: BasicTag[] }) {
