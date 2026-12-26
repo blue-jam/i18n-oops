@@ -636,6 +636,14 @@ pub fn next_daily_count(current: i32, limit: i32) -> (next: Option<i32>)
     }
 }
 
+/// Checks strict descending order by creation time, then by post ID.
+pub fn timeline_key_precedes(newer: (i128, u128), older: (i128, u128)) -> (precedes: bool)
+    ensures
+        precedes <==> (newer.0 > older.0 || (newer.0 == older.0 && newer.1 > older.1)),
+{
+    newer.0 > older.0 || (newer.0 == older.0 && newer.1 > older.1)
+}
+
 /// 1ページあたりの表示件数と次ページの有無を返す
 pub fn page_size(fetched: usize) -> (page: (usize, bool))
     ensures
@@ -1350,6 +1358,22 @@ mod spots {
         runtime_assert(image_variant("raw.png").is_none());
         let page = page_size(13);
         runtime_assert(page.0 == 12 && page.1);
+    }
+
+    /// pdd_spot: timeline keys use time first, then descending post ID, and exclude equal keys.
+    #[test]
+    fn timeline_order() {
+        runtime_assert(timeline_key_precedes((2, 1), (1, 9)));
+        runtime_assert(timeline_key_precedes((1, 9), (1, 1)));
+        runtime_assert(!timeline_key_precedes((1, 1), (1, 1)));
+        runtime_assert(!timeline_key_precedes((1, 1), (1, 9)));
+    }
+
+    /// pdd_refute: a repeated key must never cross the timeline cursor.
+    #[cfg(pdd_refute = "timeline_includes_cursor")]
+    #[test]
+    fn refute_timeline_includes_cursor() {
+        runtime_assert(timeline_key_precedes((1, 1), (1, 1)));
     }
 
     /// pdd_refute: a fully transparent pixel composited on white must never remain black.

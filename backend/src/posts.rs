@@ -25,6 +25,15 @@ pub async fn list(pool: &PgPool, after: Option<&str>, author: Option<&str>) -> R
             item.author.as_ref().map(|author| author.user_id.as_str()),
         )
     });
+    let mut preceding = before.map(|(date, id)| (date.unix_timestamp_nanos(), id.as_u128()));
+    for post in &items {
+        let key = (post.created_at.unix_timestamp_nanos(), post.id.as_u128());
+        if preceding.is_some_and(|previous| !api_policy::timeline_key_precedes(previous, key)) {
+            tracing::error!("Post timeline returned out-of-order results");
+            return Err("database_unavailable".into());
+        }
+        preceding = Some(key);
+    }
     let (length, has_more) = api_policy::page_size(items.len());
     items.truncate(length);
     let next_cursor = items.last().filter(|_| has_more).map(|item| {

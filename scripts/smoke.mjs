@@ -155,18 +155,48 @@ try {
   assert.equal((await fetch(imageUrl.replace("full.jpg", "thumb.jpg"))).headers.get("content-type"), "image/jpeg");
   assert.equal((await fetch(imageUrl.replace("full.jpg", "other.jpg"))).status, 404);
 
-  const list = "query($after: String) { posts(after: $after) { nextCursor items { id } } }";
-  const first = (await graphql(list)).data.posts;
-  const second = (await graphql(list, { after: first.nextCursor })).data.posts;
-  assert.equal(first.items.length, 12);
-  assert.equal(second.items.length, 8);
-  assert.equal(new Set([...first.items, ...second.items].map((item) => item.id)).size, 20);
-  assert.equal(second.nextCursor, null);
+  // Put two posts at the same time across the page boundary.
+  const tiedIds = ids.slice(7, 9).sort().reverse();
+  for (const [index, postId] of ids.entries()) {
+    const second = index === 8 ? 7 : index;
+    sql(`UPDATE posts SET created_at = '2020-01-01 00:00:00+00'::timestamptz
+         + interval '1 second' * ${second} WHERE id = '${postId}'`);
+  }
+  const otherPost = await publish("Another author's timeline post", otherAuthorization);
+  assert.equal(otherPost.status, 201);
+  const timelineOtherId = (await otherPost.json()).id;
+  const ownerOrder = [...ids.slice(9).reverse(), ...tiedIds, ...ids.slice(0, 7).reverse()];
+  // Move the other author's post to the end of the home timeline so the
+  // timestamp tie crosses the boundary on both timelines.
+  sql(`UPDATE posts SET created_at = '2019-01-01 00:00:00+00' WHERE id = '${timelineOtherId}'`);
+
+  const list = `query($after: String, $author: String) {
+    posts(after: $after, author: $author) { nextCursor items { id } }
+  }`;
+  for (const [author, expected] of [[null, [...ownerOrder, timelineOtherId]], [ownerId.toUpperCase(), ownerOrder]]) {
+    const first = (await graphql(list, { author })).data.posts;
+    assert.deepEqual(first.items.map((item) => item.id), expected.slice(0, 12));
+    assert.ok(first.nextCursor);
+    const second = (await graphql(list, { author, after: first.nextCursor })).data.posts;
+    assert.deepEqual(second.items.map((item) => item.id), expected.slice(12));
+    assert.equal(second.nextCursor, null);
+
+    for (const locale of ["ja", "en"]) {
+      const path = author ? `/${locale}/users/${ownerId}` : `/${locale}`;
+      for (const [suffix, page] of [
+        ["", expected.slice(0, 12)],
+        [`?after=${encodeURIComponent(first.nextCursor)}`, expected.slice(12)],
+      ]) {
+        const response = await fetch(`${origin}${path}${suffix}`);
+        assert.equal(response.status, 200);
+        const html = await response.text();
+        const cards = [...html.matchAll(/<article class="card"><a href="[^"]*\/posts\/([^"]+)"/g)];
+        assert.deepEqual(cards.map((card) => card[1]), page);
+      }
+    }
+  }
   assert.equal((await graphql(list, { after: "bad-cursor" })).errors[0].message, "invalid_cursor");
-  const byAuthor = "query($author:String!){posts(author:$author){items{id author{userId}}}}";
-  assert.ok((await graphql(byAuthor, { author: ownerId.toUpperCase() })).data.posts.items
-    .every((item) => item.author.userId === ownerId));
-  assert.deepEqual((await graphql(byAuthor, { author: "missing-user" })).data.posts.items, []);
+  assert.deepEqual((await graphql(list, { author: "missing-user" })).data.posts.items, []);
 
   for (const locale of ["ja", "en"]) {
     const page = await fetch(`${origin}/${locale}/posts/${id}`, { headers: { "user-agent": "Twitterbot/1.0" } });
@@ -295,7 +325,7 @@ try {
   assert.equal((await graphql(access, {}, otherAuthorization)).data.account.status, "WITHDRAWN");
   forbidden(await graphql(register, { id: "retry-signup", name: "Retry" }, otherAuthorization));
 
-  console.log("Registration, account separation, moderation, inquiry, tags, profiles, quota, withdrawal, images and SSR passed.");
+  console.log("Registration, account separation, moderation, inquiry, tags, profiles, timelines, quota, withdrawal, images and SSR passed.");
 } finally {
   for (const id of ids) await graphql(remove, { id }, authorization);
 }
