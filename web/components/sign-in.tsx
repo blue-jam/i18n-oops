@@ -27,7 +27,7 @@ export function SignIn({ locale, area, showSignOut = true, signedOut, signedOutF
       if (user) await signOut(firebaseAuth(area));
       else await googleLogin(area);
     } catch {
-      setError(text.authFailed);
+      setError(user ? text.signOutFailed : text.authFailed);
     } finally {
       setBusy(false);
     }

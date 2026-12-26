@@ -1,6 +1,7 @@
 export const reviewMessages = {
   ja: {
     newPost: "新規投稿", startPost: "投稿する", account: "マイページ", login: "ログイン",
+    signedIn: "ログイン中",
     intro: "名前・日付・翻訳。日常で見つけた国際化のつまずき。",
     loginToPost: "事例を投稿するには、Googleでログインしてください。",
     registerIntro: "ここで設定した表示名とユーザーIDが公開されます。",
@@ -23,6 +24,7 @@ export const reviewMessages = {
   },
   en: {
     newPost: "New post", startPost: "New post", account: "My account", login: "Sign in",
+    signedIn: "Signed in",
     intro: "Names, dates, and translations. Internationalization mishaps from everyday life.",
     loginToPost: "Sign in with Google to post a case.",
     registerIntro: "Your display name and user ID will be public.",

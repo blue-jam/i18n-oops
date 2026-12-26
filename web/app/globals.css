@@ -50,6 +50,7 @@ h1, h2 { line-height: 1.25; overflow-wrap: anywhere; }
   padding: 0 .65rem; min-height: 44px; font-size: .875rem; text-decoration: none;
 }
 .menu-link:hover, .languages a:hover { text-decoration: underline; }
+.account-link-label { min-width: 0; max-width: 16rem; overflow-wrap: anywhere; }
 .languages { gap: 0; }
 .languages [aria-current] { background: var(--tint); border-radius: 2rem; font-weight: 750; }
 
