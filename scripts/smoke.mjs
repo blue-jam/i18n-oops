@@ -300,7 +300,7 @@ try {
   assert.equal((await graphql(hide, { id }, adminAuthorization)).data.hidePost, false);
   assert.equal((await graphql(report, { id }, otherAuthorization)).data.reportPost, false);
   assert.equal((await graphql(query, { id })).data.post, null);
-  assert.ok((await graphql(byAuthor, { author: ownerId })).data.posts.items.every((item) => item.id !== id));
+  assert.ok((await graphql(list, { author: ownerId })).data.posts.items.every((item) => item.id !== id));
   assert.equal((await fetch(imageUrl)).status, 404);
   assert.equal((await fetch(`${origin}/en/posts/${id}`)).status, 404);
   assert.equal(sql("SELECT count(*) FROM moderation_actions WHERE actor_uid = 'local-test-admin' AND action = 'hide'"), "1");

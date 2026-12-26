@@ -63,6 +63,7 @@ impl Post {
 
 #[derive(SimpleObject)]
 pub struct PostPage {
+    #[graphql(complexity = "crate::api_policy::PAGE_LIMIT * child_complexity + 1")]
     pub items: Vec<Post>,
     pub next_cursor: Option<String>,
 }

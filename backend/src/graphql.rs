@@ -112,7 +112,6 @@ impl AccountMutation {
 
 #[Object]
 impl PostQuery {
-    #[graphql(complexity = "12 * child_complexity + 1")]
     async fn posts(
         &self,
         ctx: &Context<'_>,
