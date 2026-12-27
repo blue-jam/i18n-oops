@@ -40,8 +40,8 @@ jobs:
       - name: Verify Rust API and exported schema
         working-directory: backend
         run: |
-          cargo +1.96.0 fmt --check
-          cargo +1.96.0 clippy --locked --all-targets -- -D warnings
+          cargo +1.96.0 fmt --all --check
+          cargo +1.96.0 clippy --locked --workspace --all-targets -- -D warnings
           cargo +1.96.0 run --locked --quiet -- --schema > "${RUNNER_TEMP}/i18n-oops-schema.graphql"
           diff -u schema.graphql "${RUNNER_TEMP}/i18n-oops-schema.graphql"
       - name: Verify web build and generated types

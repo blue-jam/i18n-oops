@@ -158,33 +158,6 @@ pub fn translation_queue_has_room(pending: i64, limit: i64) -> (allowed: bool)
     pending >= 0 && pending < limit
 }
 
-/// Model one language on a post under the shared post lock. Deletion removes the
-/// row and its translation in both serialization orders.
-proof fn translation_delete_and_finish(
-    before: Option<TranslationState>,
-    finish: TranslationState,
-)
-    requires finish == TranslationState::Published || finish == TranslationState::Failed
-    ensures
-        translation_delete_model(translation_finish_model(before, finish))
-            == translation_finish_model(translation_delete_model(before), finish),
-        translation_delete_model(translation_finish_model(before, finish)).is_none(),
-        translation_finish_model(Some(TranslationState::Published), finish)
-            == Some(TranslationState::Published),
-{
-}
-
-spec fn translation_finish_model(before: Option<TranslationState>, finish: TranslationState) -> Option<TranslationState> {
-    match before {
-        Some(TranslationState::Pending) => Some(finish),
-        _ => before,
-    }
-}
-
-spec fn translation_delete_model(_before: Option<TranslationState>) -> Option<TranslationState> {
-    None
-}
-
 /// 操作に必要なロールを返す
 ///
 /// 利用者の操作には `member`、通報・問い合わせ・モデレーションの操作には `admin` を要求する。

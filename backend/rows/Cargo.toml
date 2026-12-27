@@ -1,0 +1,12 @@
+[package]
+name = "i18n-oops-rows"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+
+[dependencies]
+async-graphql = { version = "=7.2.1", default-features = false, features = ["time", "uuid"] }
+serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "time", "uuid", "json", "macros"] }
+time = { version = "0.3", features = ["parsing", "formatting"] }
+uuid = { version = "1", features = ["v4", "serde"] }

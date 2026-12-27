@@ -1,3 +1,6 @@
+[workspace]
+members = ["rows"]
+
 [package]
 name = "i18n-oops-api"
 version = "0.1.0"
@@ -7,6 +10,7 @@ rust-version = "1.96"
 [dependencies]
 vstd = "=0.0.0-2026-11-29-0413"
 anyhow = "1"
+i18n-oops-rows = { path = "rows" }
 async-graphql = { version = "=7.2.1", default-features = false, features = ["time", "uuid"] }
 axum = { version = "0.8", features = ["multipart"] }
 time = { version = "0.3", features = ["parsing", "formatting"] }

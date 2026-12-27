@@ -117,16 +117,12 @@ pub async fn delete_owned(connection: &mut PgConnection, id: Uuid, uid: &str) ->
     Ok(())
 }
 
-pub async fn replace_tags(
-    connection: &mut PgConnection,
-    id: Uuid,
-    tags: &[Uuid],
-) -> sqlx::Result<u64> {
+pub async fn delete_tags(connection: &mut PgConnection, id: Uuid) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM post_tags WHERE post_id = $1")
         .bind(id)
-        .execute(&mut *connection)
+        .execute(connection)
         .await?;
-    insert_tags(connection, id, tags).await
+    Ok(())
 }
 
 pub async fn insert_tags(

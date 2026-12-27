@@ -1,20 +1,14 @@
-mod accounts;
 mod auth;
-mod community;
 mod graphql;
 mod identity;
-mod images;
-mod input;
+mod inputs;
 mod inquiry_sources;
-mod models;
-mod moderation;
-mod posts;
-mod service_error;
-mod store;
-mod transaction;
-mod translations;
 
-use i18n_oops_api::api_policy;
+use i18n_oops_api::{
+    api_policy,
+    db::{ApiError, ApiTx, require_role},
+    images, posts, store,
+};
 
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
@@ -162,7 +156,7 @@ async fn main() -> anyhow::Result<()> {
         inquiries: Arc::default(),
     };
     let schema = schema().data(app.clone()).finish();
-    tokio::spawn(store::moderation::expire_records(app.pool.clone()));
+    tokio::spawn(store::expire_records(app.pool.clone()));
     let router = Router::new()
         .route("/health", get(|| async { StatusCode::NO_CONTENT }))
         .route(
@@ -214,16 +208,16 @@ async fn upload(
     let identity = identity::authenticate(&app, &headers)
         .await
         .ok_or((StatusCode::FORBIDDEN, "forbidden"))?;
-    let member = identity
-        .has_role(&app.pool, api_policy::RestrictedOperation::PublishPost)
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "Account lookup failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed")
-        })?;
-    if !member {
-        return Err((StatusCode::FORBIDDEN, "forbidden"));
-    }
+    require_role(
+        &mut ApiTx::new(&app.pool),
+        &identity.uid,
+        api_policy::RestrictedOperation::PublishPost,
+    )
+    .await
+    .map_err(|error| match error {
+        ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
+        _ => (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"),
+    })?;
     let permit = app
         .uploads
         .clone()
@@ -232,7 +226,7 @@ async fn upload(
 
     let mut fields = HashMap::new();
     let mut files = Vec::new();
-    let mut tags = Vec::new();
+    let mut tags: Vec<Uuid> = Vec::new();
     let mut alts = Vec::new();
     let mut total = 0;
     while let Some(mut field) = multipart.next_field().await.map_err(multipart_error)? {
@@ -289,13 +283,13 @@ async fn upload(
     }
     let body = fields.get("body").map_or("", |value| value.trim());
     let language = fields.get("language").map_or("", String::as_str);
-    posts::validate(body, language, &alts).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+    posts::check_content(body, language, &alts)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.code()))?;
 
     let (permit, images) = tokio::task::spawn_blocking(move || {
         let images = files
             .into_iter()
-            .zip(alts)
-            .map(|(file, alt)| images::prepare(&file).map(|image| (alt, image)))
+            .map(|file| images::prepare(&file))
             .collect::<Result<Vec<_>, _>>();
         (permit, images)
     })
@@ -306,23 +300,30 @@ async fn upload(
     })?;
     let images = images.map_err(|error| (StatusCode::BAD_REQUEST, error))?;
 
-    let id = match posts::create(&app.pool, &identity, body, language, images, tags).await {
-        Ok(id) => id,
-        Err(posts::CreateError::Forbidden) => return Err((StatusCode::FORBIDDEN, "forbidden")),
-        Err(posts::CreateError::Limit) => {
-            return Err((StatusCode::TOO_MANY_REQUESTS, "daily_limit"));
-        }
-        Err(posts::CreateError::Tags) => return Err((StatusCode::BAD_REQUEST, "invalid_tags")),
-        Err(posts::CreateError::Commit) => {
-            return Err((StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"));
-        }
-        Err(posts::CreateError::Database(error)) => {
-            tracing::error!(%error, "Post creation failed");
-            return Err((StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"));
-        }
-    };
+    let tags: Vec<u128> = tags.iter().map(Uuid::as_u128).collect();
+    let id = posts::create(
+        &mut ApiTx::new(&app.pool),
+        &identity.uid,
+        body,
+        language,
+        &alts,
+        images,
+        &tags,
+    )
+    .await
+    .map_err(|error| match error {
+        ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
+        ApiError::DailyLimit => (StatusCode::TOO_MANY_REQUESTS, "daily_limit"),
+        ApiError::InvalidTags => (StatusCode::BAD_REQUEST, "invalid_tags"),
+        _ => (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"),
+    })?;
     drop(permit);
-    Ok((StatusCode::CREATED, Json(CreatedPost { id })))
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedPost {
+            id: Uuid::from_u128(id),
+        }),
+    ))
 }
 
 fn multipart_error(error: axum::extract::multipart::MultipartError) -> UploadError {
@@ -337,7 +338,8 @@ async fn image(
     State(server): State<Server>,
     Path((id, variant)): Path<(Uuid, String)>,
 ) -> Response {
-    let result = posts::public_image(&server.app.pool, id, &variant).await;
+    let result =
+        posts::public_image(&mut ApiTx::new(&server.app.pool), id.as_u128(), &variant).await;
     match result {
         Ok(Some(jpeg)) => (
             [

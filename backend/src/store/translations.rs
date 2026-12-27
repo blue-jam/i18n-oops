@@ -2,7 +2,7 @@ use sqlx::{PgConnection, PgPool};
 use time::Date;
 use uuid::Uuid;
 
-use crate::translations::{PendingTranslation, Translation};
+use crate::models::{PendingTranslation, Translation};
 
 pub async fn public(pool: &PgPool, id: Uuid) -> sqlx::Result<Vec<Translation>> {
     sqlx::query_as(

@@ -1,23 +1,36 @@
 use async_graphql::{Context, Enum, Object, Result, SimpleObject};
+use i18n_oops_api::{
+    accounts, api_policy, community,
+    db::{ApiError, ApiTx},
+    models::{
+        Inquiry, PendingTranslation, Post, PostPage, Profile, Reaction, Report, Tag, TagRequest,
+        Translation,
+    },
+    moderation, posts,
+    react::{self, ReactError, ReactTx},
+    translations,
+    withdraw::{self, WithdrawError, WithdrawWorld},
+};
 use uuid::Uuid;
 
 use crate::{
-    App, accounts, api_policy,
+    App,
     identity::Identity,
+    inputs::{ReactionKind, TagCategory, TagDecision, TranslationText},
     inquiry_sources::Sender,
-    models::{Inquiry, Post, PostPage, Profile, Report, Tag},
-    moderation, posts,
-    service_error::ServiceError,
 };
 
-impl From<ServiceError> for async_graphql::Error {
-    fn from(error: ServiceError) -> Self {
-        Self::new(error.0)
-    }
+fn error(error: ApiError) -> async_graphql::Error {
+    async_graphql::Error::new(error.code())
 }
 
 fn identity<'a>(ctx: &'a Context<'_>) -> Result<&'a Identity> {
     ctx.data_opt().ok_or_else(|| "forbidden".into())
+}
+
+/// The database access of one operation.
+fn database(ctx: &Context<'_>) -> Result<ApiTx> {
+    Ok(ApiTx::new(&ctx.data::<App>()?.pool))
 }
 
 #[derive(Clone, Copy, Enum, Eq, PartialEq)]
@@ -60,19 +73,23 @@ pub struct CommunityMutation;
 #[Object]
 impl AccountQuery {
     async fn account(&self, ctx: &Context<'_>) -> Result<Option<Account>> {
-        Ok(
-            accounts::account(&ctx.data::<App>()?.pool, ctx.data_opt::<Identity>())
-                .await?
-                .map(|account| Account {
-                    status: account.status.into(),
-                    profile: account.profile,
-                    default_language: account.default_language,
-                }),
-        )
+        let actor = ctx
+            .data_opt::<Identity>()
+            .map(|identity| identity.uid.as_str());
+        let account = accounts::account(&mut database(ctx)?, actor)
+            .await
+            .map_err(error)?;
+        Ok(account.map(|account| Account {
+            status: account.status.into(),
+            profile: account.profile,
+            default_language: account.default_language,
+        }))
     }
 
     async fn profile(&self, ctx: &Context<'_>, user_id: String) -> Result<Option<Profile>> {
-        Ok(accounts::profile(&ctx.data::<App>()?.pool, &user_id).await?)
+        accounts::profile(&mut database(ctx)?, &user_id)
+            .await
+            .map_err(error)
     }
 }
 
@@ -84,13 +101,14 @@ impl AccountMutation {
         user_id: String,
         display_name: String,
     ) -> Result<Profile> {
-        Ok(accounts::register(
-            &ctx.data::<App>()?.pool,
-            identity(ctx)?,
+        accounts::register(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
             &user_id,
             &display_name,
         )
-        .await?)
+        .await
+        .map_err(error)
     }
 
     async fn update_profile(
@@ -99,17 +117,32 @@ impl AccountMutation {
         display_name: String,
         default_language: Option<String>,
     ) -> Result<Profile> {
-        Ok(accounts::update_profile(
-            &ctx.data::<App>()?.pool,
-            identity(ctx)?,
+        accounts::update_profile(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
             &display_name,
             default_language.as_deref(),
         )
-        .await?)
+        .await
+        .map_err(error)
     }
 
     async fn withdraw(&self, ctx: &Context<'_>) -> Result<bool> {
-        Ok(accounts::withdraw(ctx.data::<App>()?, identity(ctx)?).await?)
+        let app = ctx.data::<App>()?;
+        let identity = identity(ctx)?;
+        let deletion = app.auth.clone().account_deletion(identity.token.clone());
+        let mut world = WithdrawWorld::new(app.pool.clone(), deletion);
+        withdraw::withdraw(&mut world, &identity.uid, identity.auth_time)
+            .await
+            .map_err(|error| {
+                async_graphql::Error::new(match error {
+                    WithdrawError::ReauthenticationRequired => "reauthentication_required",
+                    WithdrawError::Unavailable => "withdrawal_unavailable",
+                    WithdrawError::Forbidden => "forbidden",
+                    WithdrawError::FirebaseDeletionPending => "firebase_deletion_pending",
+                    WithdrawError::Database => "database_unavailable",
+                })
+            })
     }
 }
 
@@ -123,34 +156,49 @@ impl PostQuery {
         tags: Option<Vec<Uuid>>,
         popular: Option<bool>,
     ) -> Result<PostPage> {
-        Ok(posts::list(
-            &ctx.data::<App>()?.pool,
+        posts::list(
+            &mut database(ctx)?,
             after.as_deref(),
             author.as_deref(),
             &tags.unwrap_or_default(),
             popular.unwrap_or_default(),
         )
-        .await?)
+        .await
+        .map_err(error)
     }
 
     #[graphql(complexity = "30 * child_complexity + 1")]
     async fn hidden_posts(&self, ctx: &Context<'_>) -> Result<Vec<Post>> {
-        Ok(posts::hidden_posts(&ctx.data::<App>()?.pool, identity(ctx)?).await?)
+        posts::hidden_posts(&mut database(ctx)?, &identity(ctx)?.uid)
+            .await
+            .map_err(error)
     }
 
     async fn post(&self, ctx: &Context<'_>, id: Uuid) -> Result<Option<Post>> {
-        Ok(posts::public_post(&ctx.data::<App>()?.pool, id).await?)
+        posts::public_post(&mut database(ctx)?, id.as_u128())
+            .await
+            .map_err(error)
     }
 }
 
 #[Object]
 impl PostMutation {
     async fn delete_post(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {
-        Ok(posts::delete_post(&ctx.data::<App>()?.pool, identity(ctx)?, id).await?)
+        posts::delete_post(&mut database(ctx)?, &identity(ctx)?.uid, id.as_u128())
+            .await
+            .map_err(error)
     }
 
     async fn set_post_tags(&self, ctx: &Context<'_>, id: Uuid, tags: Vec<Uuid>) -> Result<bool> {
-        Ok(posts::set_post_tags(&ctx.data::<App>()?.pool, identity(ctx)?, id, tags).await?)
+        let tags: Vec<u128> = tags.iter().map(Uuid::as_u128).collect();
+        posts::set_post_tags(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
+            id.as_u128(),
+            &tags,
+        )
+        .await
+        .map_err(error)
     }
 }
 
@@ -158,32 +206,47 @@ impl PostMutation {
 impl ModerationQuery {
     #[graphql(complexity = "child_complexity + 100")]
     async fn tags(&self, ctx: &Context<'_>) -> Result<Vec<Tag>> {
-        Ok(moderation::tags(&ctx.data::<App>()?.pool).await?)
+        moderation::tags(&mut database(ctx)?).await.map_err(error)
     }
 
     #[graphql(complexity = "30 * child_complexity + 1")]
     async fn reports(&self, ctx: &Context<'_>) -> Result<Vec<Report>> {
-        Ok(moderation::reports(&ctx.data::<App>()?.pool, identity(ctx)?).await?)
+        moderation::reports(&mut database(ctx)?, &identity(ctx)?.uid)
+            .await
+            .map_err(error)
     }
 
     #[graphql(complexity = "30 * child_complexity + 1")]
     async fn inquiries(&self, ctx: &Context<'_>) -> Result<Vec<Inquiry>> {
-        Ok(moderation::inquiries(&ctx.data::<App>()?.pool, identity(ctx)?).await?)
+        moderation::inquiries(&mut database(ctx)?, &identity(ctx)?.uid)
+            .await
+            .map_err(error)
     }
 }
 
 #[Object]
 impl ModerationMutation {
     async fn report_post(&self, ctx: &Context<'_>, id: Uuid, reason: String) -> Result<bool> {
-        Ok(moderation::report_post(&ctx.data::<App>()?.pool, identity(ctx)?, id, &reason).await?)
+        moderation::report_post(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
+            id.as_u128(),
+            &reason,
+        )
+        .await
+        .map_err(error)
     }
 
     async fn hide_post(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {
-        Ok(moderation::hide_post(&ctx.data::<App>()?.pool, identity(ctx)?, id).await?)
+        moderation::hide_post(&mut database(ctx)?, &identity(ctx)?.uid, id.as_u128())
+            .await
+            .map_err(error)
     }
 
     async fn dismiss_report(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {
-        Ok(moderation::dismiss_report(&ctx.data::<App>()?.pool, identity(ctx)?, id).await?)
+        moderation::dismiss_report(&mut database(ctx)?, &identity(ctx)?.uid, id.as_u128())
+            .await
+            .map_err(error)
     }
 
     async fn save_tag(
@@ -193,14 +256,15 @@ impl ModerationMutation {
         name_ja: String,
         name_en: String,
     ) -> Result<Tag> {
-        Ok(moderation::save_tag(
-            &ctx.data::<App>()?.pool,
-            identity(ctx)?,
-            id,
+        moderation::save_tag(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
+            id.map(|id| id.as_u128()),
             &name_ja,
             &name_en,
         )
-        .await?)
+        .await
+        .map_err(error)
     }
 
     async fn send_inquiry(
@@ -213,46 +277,50 @@ impl ModerationMutation {
         let reservation = app
             .inquiries
             .reserve(ctx.data::<Sender>()?)
-            .ok_or_else(|| async_graphql::Error::new("inquiry_limit"))?;
-        let sent = moderation::send_inquiry(&app.pool, &reply_to, &body).await?;
+            .ok_or_else(|| error(ApiError::InquiryLimit))?;
+        let sent = moderation::send_inquiry(&mut database(ctx)?, &reply_to, &body)
+            .await
+            .map_err(error)?;
         reservation.keep();
         Ok(sent)
     }
 
     async fn close_inquiry(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {
-        Ok(moderation::close_inquiry(&ctx.data::<App>()?.pool, identity(ctx)?, id).await?)
+        moderation::close_inquiry(&mut database(ctx)?, &identity(ctx)?.uid, id.as_u128())
+            .await
+            .map_err(error)
     }
 }
 
 #[Object]
 impl CommunityQuery {
-    async fn reactions(
-        &self,
-        ctx: &Context<'_>,
-        id: Uuid,
-    ) -> Result<Vec<crate::community::Reaction>> {
-        Ok(crate::community::reactions(&ctx.data::<App>()?.pool, id, ctx.data_opt()).await?)
+    async fn reactions(&self, ctx: &Context<'_>, id: Uuid) -> Result<Vec<Reaction>> {
+        let actor = ctx
+            .data_opt::<Identity>()
+            .map(|identity| identity.uid.as_str());
+        community::reactions(&mut database(ctx)?, id.as_u128(), actor)
+            .await
+            .map_err(error)
     }
 
     #[graphql(complexity = "30 * child_complexity + 1")]
-    async fn tag_requests(&self, ctx: &Context<'_>) -> Result<Vec<crate::community::TagRequest>> {
-        Ok(crate::community::tag_requests(&ctx.data::<App>()?.pool, identity(ctx)?).await?)
+    async fn tag_requests(&self, ctx: &Context<'_>) -> Result<Vec<TagRequest>> {
+        community::tag_requests(&mut database(ctx)?, &identity(ctx)?.uid)
+            .await
+            .map_err(error)
     }
 
-    async fn translations(
-        &self,
-        ctx: &Context<'_>,
-        id: Uuid,
-    ) -> Result<Vec<crate::translations::Translation>> {
-        Ok(crate::translations::public(&ctx.data::<App>()?.pool, id).await?)
+    async fn translations(&self, ctx: &Context<'_>, id: Uuid) -> Result<Vec<Translation>> {
+        translations::public(&mut database(ctx)?, id.as_u128())
+            .await
+            .map_err(error)
     }
 
     #[graphql(complexity = "20 * child_complexity + 1")]
-    async fn pending_translations(
-        &self,
-        ctx: &Context<'_>,
-    ) -> Result<Vec<crate::translations::PendingTranslation>> {
-        Ok(crate::translations::pending(&ctx.data::<App>()?.pool, identity(ctx)?).await?)
+    async fn pending_translations(&self, ctx: &Context<'_>) -> Result<Vec<PendingTranslation>> {
+        translations::pending(&mut database(ctx)?, &identity(ctx)?.uid)
+            .await
+            .map_err(error)
     }
 }
 
@@ -262,42 +330,51 @@ impl CommunityMutation {
         &self,
         ctx: &Context<'_>,
         id: Uuid,
-        kind: crate::community::ReactionKind,
+        kind: ReactionKind,
         selected: bool,
     ) -> Result<bool> {
-        Ok(
-            crate::community::react(&ctx.data::<App>()?.pool, identity(ctx)?, id, kind, selected)
-                .await?,
-        )
+        let identity = identity(ctx)?;
+        let failed = |error| {
+            async_graphql::Error::new(match error {
+                ReactError::Forbidden => "forbidden",
+                ReactError::Database => "database_unavailable",
+            })
+        };
+        let mut tx = ReactTx::begin(&ctx.data::<App>()?.pool)
+            .await
+            .map_err(failed)?;
+        react::react(&mut tx, &identity.uid, id.as_u128(), kind.into(), selected)
+            .await
+            .map_err(failed)
     }
 
     async fn request_tag(
         &self,
         ctx: &Context<'_>,
         name: String,
-        category: crate::community::TagCategory,
+        category: TagCategory,
         reason: String,
     ) -> Result<bool> {
-        Ok(crate::community::request_tag(
-            &ctx.data::<App>()?.pool,
-            identity(ctx)?,
+        community::request_tag(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
             &name,
-            category,
+            category.key(),
             &reason,
         )
-        .await?)
+        .await
+        .map_err(error)
     }
 
-    async fn review_tag(
-        &self,
-        ctx: &Context<'_>,
-        id: Uuid,
-        decision: crate::community::TagDecision,
-    ) -> Result<bool> {
-        Ok(
-            crate::community::review_tag(&ctx.data::<App>()?.pool, identity(ctx)?, id, decision)
-                .await?,
+    async fn review_tag(&self, ctx: &Context<'_>, id: Uuid, decision: TagDecision) -> Result<bool> {
+        community::review_tag(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
+            id.as_u128(),
+            decision.into(),
         )
+        .await
+        .map_err(error)
     }
 
     async fn request_translation(
@@ -306,10 +383,14 @@ impl CommunityMutation {
         id: Uuid,
         language: String,
     ) -> Result<bool> {
-        Ok(
-            crate::translations::request(&ctx.data::<App>()?.pool, identity(ctx)?, id, &language)
-                .await?,
+        translations::request(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
+            id.as_u128(),
+            &language,
         )
+        .await
+        .map_err(error)
     }
 
     async fn finish_translation(
@@ -317,15 +398,16 @@ impl CommunityMutation {
         ctx: &Context<'_>,
         id: Uuid,
         language: String,
-        text: Option<crate::translations::TranslationText>,
+        text: Option<TranslationText>,
     ) -> Result<bool> {
-        Ok(crate::translations::finish(
-            &ctx.data::<App>()?.pool,
-            identity(ctx)?,
-            id,
+        translations::finish(
+            &mut database(ctx)?,
+            &identity(ctx)?.uid,
+            id.as_u128(),
             &language,
-            text,
+            text.map(Into::into),
         )
-        .await?)
+        .await
+        .map_err(error)
     }
 }

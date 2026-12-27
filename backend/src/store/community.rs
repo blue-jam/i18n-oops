@@ -1,8 +1,7 @@
-pub use i18n_oops_api::sql::lock_public_post;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::community::{Reaction, TagRequest};
+use crate::models::{Reaction, TagRequest};
 
 pub async fn reactions(pool: &PgPool, id: Uuid, uid: Option<&str>) -> sqlx::Result<Vec<Reaction>> {
     sqlx::query_as(
