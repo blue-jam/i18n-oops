@@ -1,3 +1,4 @@
+pub use i18n_oops_api::sql::lock_public_post;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -13,37 +14,6 @@ pub async fn reactions(pool: &PgPool, id: Uuid, uid: Option<&str>) -> sqlx::Resu
     .bind(uid)
     .fetch_all(pool)
     .await
-}
-
-pub async fn lock_public_post(
-    connection: &mut PgConnection,
-    id: Uuid,
-) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar("SELECT language FROM posts WHERE id = $1 AND hidden_at IS NULL FOR UPDATE")
-        .bind(id)
-        .fetch_optional(connection)
-        .await
-}
-
-pub async fn set_reaction(
-    connection: &mut PgConnection,
-    id: Uuid,
-    uid: &str,
-    kind: &str,
-    selected: bool,
-) -> sqlx::Result<()> {
-    let statement = if selected {
-        "INSERT INTO reactions (post_id, member_uid, kind) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING"
-    } else {
-        "DELETE FROM reactions WHERE post_id = $1 AND member_uid = $2 AND kind = $3"
-    };
-    sqlx::query(statement)
-        .bind(id)
-        .bind(uid)
-        .bind(kind)
-        .execute(connection)
-        .await?;
-    Ok(())
 }
 
 /// Serializes one member's submissions until commit, then counts the open ones.

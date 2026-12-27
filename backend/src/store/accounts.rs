@@ -1,3 +1,4 @@
+pub use i18n_oops_api::sql::lock_role;
 use sqlx::{PgConnection, PgPool};
 
 use crate::models::Profile;
@@ -7,20 +8,6 @@ pub async fn role(pool: &PgPool, uid: &str) -> sqlx::Result<Option<(String, bool
         .bind(uid)
         .fetch_optional(pool)
         .await
-}
-
-pub async fn lock_role(
-    connection: &mut PgConnection,
-    uid: &str,
-    kind: &str,
-) -> sqlx::Result<Option<(String, bool)>> {
-    sqlx::query_as(
-        "SELECT kind, enabled FROM identities WHERE firebase_uid = $1 AND kind = $2 AND enabled FOR SHARE",
-    )
-    .bind(uid)
-    .bind(kind)
-    .fetch_optional(connection)
-    .await
 }
 
 pub async fn lock_account_changes(connection: &mut PgConnection, uid: &str) -> sqlx::Result<()> {

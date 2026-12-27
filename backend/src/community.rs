@@ -1,4 +1,5 @@
 use async_graphql::{Enum, SimpleObject};
+use i18n_oops_api::react::{self, ReactError, ReactTx};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -7,26 +8,17 @@ use crate::{
     identity::Identity,
     input::short_text,
     moderation,
-    service_error::{Result, db_error},
+    service_error::{Result, ServiceError, db_error},
     store::community as store,
     transaction::commit,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Enum)]
+#[graphql(remote = "i18n_oops_api::react::ReactionKind")]
 pub enum ReactionKind {
     Like,
     Relate,
     Learn,
-}
-
-impl ReactionKind {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Like => "like",
-            Self::Relate => "relate",
-            Self::Learn => "learn",
-        }
-    }
 }
 
 #[derive(SimpleObject, sqlx::FromRow)]
@@ -95,22 +87,17 @@ pub async fn react(
     kind: ReactionKind,
     selected: bool,
 ) -> Result<bool> {
-    let mut tx = pool.begin().await.map_err(db_error)?;
-    identity
-        .lock_role(&mut tx, RestrictedOperation::React)
-        .await?;
-    if store::lock_public_post(&mut tx, id)
+    let mut tx = ReactTx::begin(pool).await.map_err(react_error)?;
+    react::react(&mut tx, &identity.uid, id.as_u128(), kind.into(), selected)
         .await
-        .map_err(db_error)?
-        .is_none()
-    {
-        return Ok(false);
+        .map_err(react_error)
+}
+
+fn react_error(error: ReactError) -> ServiceError {
+    match error {
+        ReactError::Forbidden => "forbidden".into(),
+        ReactError::Database => "database_unavailable".into(),
     }
-    store::set_reaction(&mut tx, id, &identity.uid, kind.key(), selected)
-        .await
-        .map_err(db_error)?;
-    commit(tx, "react").await?;
-    Ok(true)
 }
 
 pub async fn request_tag(
