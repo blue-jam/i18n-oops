@@ -4,7 +4,7 @@
 
 ## P0 — 形式検証の試作
 
-- [x] 翻訳依頼の状態遷移をRust / VerusとLeanで検証し、PostgreSQLで実装との照合と競合試験を行う。Rattle版の試作とAnTTによる仕様の照合も実施済み。
+- [x] 翻訳依頼の状態遷移をRust / VerusとLeanで検証し、PostgreSQLで実装との照合と競合試験を行う。Rattle版の試作とAnTTによる仕様の照合も実施済み。これは試作時点の記録で、LeanとRattleの成果物はこのリポジトリに含まれない。現行コードをLeanでは検証していない。現行の検証範囲は [APIごとの性質と検証境界](api-properties.md) を参照する。
 - [x] 形式検証の適用範囲と認証・DB・HTTPとの境界を確定した。翻訳の本番実装はR3で扱う。[適用範囲と外部との境界](../requirements/README.md#適用範囲と外部との境界)
 
 Rattleの評価は試作とAnTTによる仕様の照合で終了する。x86-64 LinuxでのRattleコンパイラによる実装と契約の照合は見送り、Rust + PDD Kit / Verusで進める。
