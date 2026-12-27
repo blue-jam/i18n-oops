@@ -235,7 +235,12 @@ async fn finish_withdrawal(db: &mut WithdrawWorld, actor: &str) -> (result: Resu
     ensures
         assumed_finish_withdrawal(world(old(db)), world(final(db)), actor@, result),
 {
-    let recorded = sql::finish_withdrawal(&db.pool, actor).await.map_err(log_failure)?;
+    let recorded = sql::finish_withdrawal(&db.pool, actor)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "Could not commit Firebase deletion record");
+            WithdrawError::Database
+        })?;
     tracing::info!(recorded, "Committed Firebase deletion record");
     Ok(())
 }
