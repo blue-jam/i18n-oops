@@ -91,6 +91,7 @@ jobs:
             https://raw.githubusercontent.com/githubnext/pdd-kit/0.0.18/scripts/install.sh \
             | bash -s -- --version 0.0.18 --minimal
           "$HOME/.local/bin/pdd-kit" tool verus install
+          rustup toolchain install 1.100.0 --profile minimal
       - name: Verify production business rules and check the trust account
         run: |
           eval "$("$HOME/.local/bin/pdd-kit" tool env)"
