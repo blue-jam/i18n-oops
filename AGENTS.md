@@ -14,20 +14,18 @@
 
 - `web/` は Next.js、TypeScript、Firebase Authentication。日英のルートは `web/app/[locale]/` にある。フロントエンドの変更前に [web/AGENTS.md](web/AGENTS.md) を確認する。
 - `backend/` は Rust、Axum、async-graphql、SQLx、PostgreSQL 18。HTTP入口は `backend/src/main.rs`、GraphQLリゾルバは `backend/src/graphql.rs`。入口では入出力と認証済みの利用者情報をサービスに渡す。
-- `backend/src/accounts.rs`、`posts.rs`、`moderation.rs` は処理順序とトランザクションを組み立てるサービス。SQLと行ロックは `backend/src/store/`、DBとAPI間のデータ型は `backend/src/models.rs` に置く。
-- `backend/src/api_policy.rs` に、認可、所有権、入力の制約、上限、状態の判断を置く。契約は同じ関数に書き、仕様用の補助関数は `backend/src/verus_specs.rs`（検証時のみ）に置く。Verus は本番が使う同じ関数本体を検証する。SQL・HTTP・Firebaseとの接続は結合テストや実機確認で扱う。APIや振る舞いを変更するときは、レビュー用の性質も日本語で更新する。
+- `backend/` はAPIのバイナリ（`main.rs`、`graphql.rs`、`auth.rs`）と検証対象のライブラリ（`lib.rs`）に分かれる。`accounts.rs`、`posts.rs`、`moderation.rs`、`community.rs`、`translations.rs`、`react.rs`、`withdraw.rs` が処理順序とトランザクションを組み立て、同名の `*_spec.rs` が操作の契約を持つ。SQLと行ロックは `backend/src/store/` と `sql.rs`、DBから読む行の型は `backend/rows/` に置く。
+- `backend/src/api_policy.rs` に、認可、所有権、入力の制約、上限、状態の判断を置く。その仕様は `api_policy_spec.rs`、操作が共有する状態は `state.rs`、外部の型の指定は `verus_specs.rs` に置く。SQLを呼ぶ関数は `// TRUSTED:` を付けた仮定にし、結合テストで確認する。APIや振る舞いを変更するときは、契約と[レビュー用の性質](docs/implementation/api-properties.md)も更新する。
 
 ## 開発時の確認
 
 - 意味のある変更ごとにコミットする。独立した目的の変更は別々のコミットに分け、コミットメッセージに変更の意図を書く。
 
-- Rust 1.96.0で `cargo fmt --check` と `cargo clippy --locked --all-targets -- -D warnings` を実行する。Cargoの作業ディレクトリは `backend/`。スキーマはAPIを `--schema` で起動して `backend/schema.graphql` と照合する。
+- Rust 1.96.0で `cargo fmt --all --check` と `cargo clippy --locked --workspace --all-targets -- -D warnings` を実行する。Cargoの作業ディレクトリは `backend/`。スキーマはAPIを `--schema` で起動して `backend/schema.graphql` と照合する。
 - `web/` では `npm run typecheck` と `npm run build` を実行する。スキーマを変更した場合は `npm run codegen` で型を更新する。
-- 形式検証は PDD Kit 0.0.18（`~/.local/bin/pdd-kit`）と、同じ Verus 0.2026.11.29.f823b28、Rust 1.100.0 を使う。`backend/` が検証対象のクレート（`[package.metadata.verus]`）。`eval "$(pdd-kit tool env)"` のあと、リポジトリ直下で `node .github/pdd-kit/trust-gate.mjs verus --crate backend` を実行する。SPOT（`pdd_spot`）と反証（`pdd_refute`）は `api_policy.rs` 末尾の `spots` モジュールにある。1PasswordのFIFO（`.env`、`web/.env.local`）があるとコピーに失敗するため、除外した複製で実行する。
+- 形式検証は PDD Kit 0.0.18（`~/.local/bin/pdd-kit`）と、同じ Verus 0.2026.11.29.f823b28、Rust 1.100.0 を使う。`backend/` が検証対象のクレート（`[package.metadata.verus]`）。`eval "$(pdd-kit tool env)"` のあと、リポジトリ直下で `node .github/pdd-kit/trust-gate.mjs verus --crate backend` を実行する。SPOT（`pdd_spot`）と反証（`pdd_refute`）は `api_policy.rs` 末尾の `spots` モジュールにある。1PasswordのFIFO（`.env`、`web/.env.local`）があるとコピーに失敗するため、除外した複製で実行する。`C_INCLUDE_PATH` や `CPLUS_INCLUDE_PATH` が設定されているとゲートが失敗するため、外して実行する。
 - HTTP・DBの結合テストは新規の空のテストDBで `node scripts/smoke.mjs` を実行する。ループバック上のデバッグAPIとテスト用認証を使う手順は [README.md](README.md) を参照する。
 
 ## 再開時の確認
 
-R1の画面・遷移の実装に続き、APIの性質の記述とバックエンドの分離をローカルで進めた。再開時は `git status` で作業ツリーの差分を確認する。公開環境でのGoogleログインとFirebase側の退会、GitHub Actions上の結果、公開運用の残項目は、実装・公開チェックリストと照合する。
-
-作業停止時点で、Rustの整形・Clippy・スキーマ照合、Linux x86-64のVerus検証（31項目）、新規PostgreSQLを使ったHTTP・DB結合テストは通過した。変更は作業ツリーに保存してある。
+再開時は `git status` で作業ツリーの差分を確認する。公開環境でのGoogleログインとFirebase側の退会、GitHub Actions上の結果、公開運用の残項目は、実装・公開チェックリストと照合する。
