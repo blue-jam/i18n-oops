@@ -33,6 +33,8 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const changeStep = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const moved = useRef<{ id: string; offset: number }>(undefined);
   const [body, setBody] = useState(post?.body ?? "");
   const [language, setLanguage] = useState(post?.language ?? defaultLanguage);
   const [pictures, setPictures] = useState<Picture[]>([]);
@@ -50,6 +52,16 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
     }
   }, [preview]);
 
+  // Reordering moves or disables the focused button, so focus the same control again.
+  useEffect(() => {
+    if (!moved.current) return;
+    const { id, offset } = moved.current;
+    moved.current = undefined;
+    const item = document.querySelector(`[data-picture="${id}"]`);
+    const same = item?.querySelector<HTMLButtonElement>(`[data-offset="${offset}"]:enabled`);
+    (same ?? item?.querySelector<HTMLButtonElement>("[data-offset]:enabled"))?.focus();
+  }, [pictures]);
+
   function togglePreview(next: boolean) {
     setStatus("");
     setPrivacy(false);
@@ -58,6 +70,7 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
   }
 
   function move(index: number, offset: number) {
+    moved.current = { id: pictures[index].id, offset };
     setPictures((current) => {
       const next = [...current];
       const to = index + offset;
@@ -142,7 +155,7 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
       <section className="panel">
         <h2>{post ? text.pictures : <label htmlFor="pictures">{text.pictures}</label>}</h2>
         {!post && <>
-          <input id="pictures" aria-describedby="pictures-hint" type="file" multiple
+          <input ref={fileInput} id="pictures" aria-describedby="pictures-hint" type="file" multiple
             accept="image/jpeg,image/png,image/webp" onChange={(event) => {
               const files = Array.from(event.target.files ?? []);
               event.target.value = "";
@@ -162,7 +175,7 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
         </li>)}</ol>}
         {!post && pictures.length > 0 && <ol className="picture-list">
           {pictures.map((picture, index) => (
-            <li key={picture.id} className="picture">
+            <li key={picture.id} className="picture" data-picture={picture.id}>
               <UploadPreview file={picture.file} className="preview" />
               <div className="picture-fields">
                 <span className="filename">{picture.file.name}</span>
@@ -173,9 +186,12 @@ export function PostEditor({ locale, credential, defaultLanguage, post }: Props)
                   }} />
                 </label>
                 <div className="actions">
-                  <button type="button" className="button" onClick={() => move(index, -1)} disabled={index === 0}>{text.up}</button>
-                  <button type="button" className="button" onClick={() => move(index, 1)} disabled={index === pictures.length - 1}>{text.down}</button>
-                  <button type="button" className="button" onClick={() => setPictures((current) => current.filter((item) => item.id !== picture.id))}>{text.remove}</button>
+                  <button type="button" className="button" data-offset={-1} onClick={() => move(index, -1)} disabled={index === 0}>{text.up}</button>
+                  <button type="button" className="button" data-offset={1} onClick={() => move(index, 1)} disabled={index === pictures.length - 1}>{text.down}</button>
+                  <button type="button" className="button" onClick={() => {
+                    setPictures((current) => current.filter((item) => item.id !== picture.id));
+                    fileInput.current?.focus();
+                  }}>{text.remove}</button>
                 </div>
               </div>
             </li>

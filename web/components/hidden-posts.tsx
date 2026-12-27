@@ -17,6 +17,7 @@ export function HiddenPosts({ locale, user }: { locale: Locale; user: User }) {
   const copy = messages[locale];
   const [posts, setPosts] = useState<HiddenPostsQuery["hiddenPosts"]>([]);
   const [confirming, setConfirming] = useState<string>();
+  const [cancelled, setCancelled] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
@@ -59,9 +60,9 @@ export function HiddenPosts({ locale, user }: { locale: Locale; user: User }) {
           <p>{copy.deleteConfirm}</p>
           <div className="actions">
             <button type="button" className="button button-danger" disabled={busy} onClick={() => remove(post.id)}>{copy.delete}</button>
-            <button type="button" className="button" disabled={busy} onClick={() => setConfirming(undefined)}>{text.cancel}</button>
+            <button type="button" className="button" disabled={busy} autoFocus onClick={() => { setCancelled(post.id); setConfirming(undefined); }}>{text.cancel}</button>
           </div>
-        </> : <button type="button" className="button button-danger" disabled={busy} onClick={() => setConfirming(post.id)}>{copy.delete}</button>}
+        </> : <button type="button" className="button button-danger" disabled={busy} autoFocus={cancelled === post.id} onClick={() => setConfirming(post.id)}>{copy.delete}</button>}
       </li>)}</ul>
     </>}
     <p className="status" role="status">{message}</p>

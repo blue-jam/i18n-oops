@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 
@@ -11,6 +12,16 @@ import { isLocale, messages } from "@/lib/messages";
 import { userIdPattern, userPath } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: {
+  params: Promise<{ locale: string; userId: string }>;
+}): Promise<Metadata> {
+  const { userId } = await params;
+  if (!userIdPattern.test(userId)) notFound();
+  const profile = await publicProfile(userId.toLowerCase());
+  if (!profile) notFound();
+  return { title: `${profile.displayName} (@${profile.userId})` };
+}
 
 export default async function ProfilePage({ params, searchParams }: {
   params: Promise<{ locale: string; userId: string }>;

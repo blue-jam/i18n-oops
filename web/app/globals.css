@@ -186,6 +186,11 @@ textarea { resize: vertical; }
   .post, .moderation-grid { grid-template-columns: minmax(0, 1fr); }
   .moderation-grid { gap: 0; }
 }
+.button[aria-pressed="true"]::before { content: "✓" / ""; }
+@media (forced-colors: active) {
+  .navigation-toggle-icon::before, .navigation-toggle-icon::after, .navigation-toggle-icon span { background: ButtonText; }
+  .languages [aria-current], .button[aria-current="true"] { text-decoration: underline; }
+}
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;

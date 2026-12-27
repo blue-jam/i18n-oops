@@ -69,7 +69,7 @@ function MemberSession({ locale, user, back, children, withdrawn }: {
   const text = accountMessages[locale];
   const { account, failed, reload, update } = useAccount(user);
   if (failed || account === null) {
-    return <section className="panel"><p role="status">{text.failed}</p>
+    return <section className="panel"><h1>{reviewMessages[locale].account}</h1><p role="status">{text.failed}</p>
       <button className="button" type="button" onClick={reload}>{reviewMessages[locale].retry}</button>
     </section>;
   }
@@ -79,7 +79,7 @@ function MemberSession({ locale, user, back, children, withdrawn }: {
   if (account.status === "UNREGISTERED") {
     return <Registration locale={locale} user={user} back={back} registered={update} />;
   }
-  return <p role="status">{text.restricted}</p>;
+  return <><h1>{reviewMessages[locale].account}</h1><p role="status">{text.restricted}</p></>;
 }
 
 function Registration({ locale, user, back, registered }: {

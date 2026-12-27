@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -9,6 +10,12 @@ import { communityMessages, tagCategories } from "@/lib/community-messages";
 import { isLocale } from "@/lib/messages";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const { locale } = await params;
+  if (!isLocale(locale)) notFound();
+  return { title: communityMessages[locale].tags };
+}
 
 export default async function Tags({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;

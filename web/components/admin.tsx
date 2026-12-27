@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { accountMessages, errorMessage } from "@/lib/account-messages";
+import { focusOnMount } from "@/lib/focus";
 import {
   BasicTagsDocument, CloseInquiryDocument, DismissReportDocument, HidePostDocument,
   OpenInquiriesDocument, OpenReportsDocument, PostDetailDocument, SaveTagDocument,
@@ -113,7 +114,7 @@ function Dashboard({ locale, user }: { locale: Locale; user: User }) {
   if (target) {
     const image = target.images[0];
     return <>
-      <h1>{review.hideHeading}</h1>
+      <h1 tabIndex={-1} ref={focusOnMount}>{review.hideHeading}</h1>
       <section className="panel">
         <p className="case-excerpt" dir="auto" lang={target.language}>{target.body}</p>
         {image && <img className="decision-image" src={imagePath(image.id, "thumb")} alt={image.alt} width={image.width} height={image.height} />}

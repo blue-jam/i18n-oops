@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -11,6 +12,12 @@ import { basicTags, feed } from "@/lib/api";
 import { isLocale, messages } from "@/lib/messages";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const { locale } = await params;
+  if (!isLocale(locale)) notFound();
+  return { title: messages[locale].feed };
+}
 
 export default async function Home({ params, searchParams }: {
   params: Promise<{ locale: string }>;

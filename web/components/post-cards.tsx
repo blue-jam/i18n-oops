@@ -18,7 +18,7 @@ export function PostCards({ locale, page }: { locale: Locale; page: FeedQuery["p
           <article key={item.id} className="card">
             <Link href={postPath(locale, item.id)}>
               {image && <img className="card-image" src={imagePath(image.id, "thumb")}
-                alt={image.alt} width={image.width} height={image.height} loading="lazy" />}
+                alt={image.alt} lang={item.language} width={image.width} height={image.height} loading="lazy" />}
               <div className="card-copy">
                 {item.tags.length > 0 && <ul className="post-tags">
                   {item.tags.map((tag) => <li key={tag.id}>{locale === "ja" ? tag.nameJa : tag.nameEn}</li>)}

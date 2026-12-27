@@ -1,13 +1,24 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { Header } from "@/components/header";
 import { ManagePost } from "@/components/post-actions";
 import { post } from "@/lib/api";
-import { isLocale } from "@/lib/messages";
+import { accountMessages } from "@/lib/account-messages";
+import { isLocale, messages } from "@/lib/messages";
 import { uuid } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
-export const metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: {
+  params: Promise<{ locale: string; action: string }>;
+}): Promise<Metadata> {
+  const { locale, action } = await params;
+  if (!isLocale(locale)) notFound();
+  const titles: Record<string, string> = {
+    edit: accountMessages[locale].editTags, report: accountMessages[locale].report, delete: messages[locale].delete,
+  };
+  return { title: titles[action], robots: { index: false, follow: false } };
+}
 
 export default async function PostActionPage({ params }: {
   params: Promise<{ locale: string; id: string; action: string }>;

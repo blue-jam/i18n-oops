@@ -78,7 +78,7 @@ export default async function Detail(props: Props) {
         {translationFailed === "1" && <p className="notice" role="status">{copy.translationRequestFailed}</p>}
         <article className="post">
           <h1 className="sr-only" lang={language}>{excerpt(body, 55)}</h1>
-          <PostGallery locale={locale} images={images} />
+          <PostGallery locale={locale} images={images} language={language} />
           <div className="post-content">
             <TagList locale={locale} tags={item.tags} />
             <time dateTime={item.createdAt}>{date}</time>

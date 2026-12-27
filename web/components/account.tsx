@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { focusOnMount } from "@/lib/focus";
+
 import { accountMessages, errorMessage } from "@/lib/account-messages";
 import { firebaseAuth } from "@/lib/firebase";
 import { UpdateProfileDocument, WithdrawDocument, type UpdateProfileMutation, type WithdrawMutation } from "@/lib/generated";
@@ -28,6 +30,7 @@ function Settings({ locale, user, account }: { locale: Locale; user: User; accou
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmWithdrawal, setConfirmWithdrawal] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -46,7 +49,7 @@ function Settings({ locale, user, account }: { locale: Locale; user: User; accou
     }
   }
 
-  if (confirmWithdrawal) return <Withdrawal locale={locale} user={user} cancel={() => setConfirmWithdrawal(false)} />;
+  if (confirmWithdrawal) return <Withdrawal locale={locale} user={user} cancel={() => { setCancelled(true); setConfirmWithdrawal(false); }} />;
 
   return <>
     <h1>{text.settings}</h1>
@@ -68,7 +71,7 @@ function Settings({ locale, user, account }: { locale: Locale; user: User; accou
     <HiddenPosts locale={locale} user={user} />
     <section className="panel">
       <h2>{text.withdraw}</h2>
-      <button type="button" className="button button-danger" onClick={() => setConfirmWithdrawal(true)}>{text.withdraw}</button>
+      <button type="button" className="button button-danger" autoFocus={cancelled} onClick={() => setConfirmWithdrawal(true)}>{text.withdraw}</button>
     </section>
   </>;
 }
@@ -99,7 +102,7 @@ function Withdrawal({ locale, user, pending = false, cancel }: {
   }
 
   return <section className="panel">
-    <h1>{text.withdraw}</h1>
+    <h1 tabIndex={-1} ref={cancel && focusOnMount}>{text.withdraw}</h1>
     <p>{retry ? text.withdrawRetry : text.withdrawConfirm}</p>
     <div className="actions">
       <button type="button" className="button button-danger" disabled={busy} onClick={withdraw}>{text.withdrawAction}</button>

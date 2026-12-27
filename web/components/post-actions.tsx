@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import type { User } from "firebase/auth";
 
 import { accountMessages, errorMessage } from "@/lib/account-messages";
+import { focusOnMount } from "@/lib/focus";
 import { useFirebaseUser } from "@/lib/firebase";
 import {
   DeletePostDocument, ReportPostDocument, type DeletePostMutation, type PostFieldsFragment, type ReportPostMutation,
@@ -128,7 +129,7 @@ function PostDecision({ locale, post, action, user }: {
         {!sent && <button className={`button ${deleting ? "button-danger" : "button-primary"}`} disabled={busy}>
           {deleting ? copy.delete : text.send}
         </button>}
-        <Link className="button" href={path}>{sent ? review.backToPost : text.cancel}</Link>
+        <Link className="button" key={sent ? "sent" : "cancel"} ref={sent ? focusOnMount : undefined} href={path}>{sent ? review.backToPost : text.cancel}</Link>
       </div>
       <p className="status" role="status">{message}</p>
     </form>
