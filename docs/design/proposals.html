@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>i18n Oops ロゴと配色の案</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; font: 14px/1.6 system-ui, "Hiragino Sans", sans-serif; background: #fff; color: #222; }
+h1 { font-size: 18px; margin: 0 0 8px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 8px; }
+.group { display: flex; flex-wrap: wrap; gap: 4px; }
+.group button { font: inherit; padding: 4px 12px; border: 1px solid #999; border-radius: 6px; background: #fff; color: #222; cursor: pointer; }
+.group button[aria-pressed="true"] { background: #222; color: #fff; }
+.note { margin: 0 0 12px; }
+.frame { container-type: inline-size; border: 1px solid #bbb; border-radius: 10px; overflow: hidden; margin: 0 auto; max-width: 900px; }
+.frame.mobile { max-width: 375px; }
+.app { background: var(--canvas); color: var(--ink); min-height: 520px; }
+header.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 20px; background: var(--head); color: var(--headink); border-bottom: 1px solid var(--line); }
+.logo { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 19px; letter-spacing: -.03em; }
+.nav { display: flex; gap: 12px; align-items: center; font-size: 13px; }
+.btn { display: inline-block; padding: 7px 14px; border-radius: var(--btnr); border: 1px solid var(--field); background: var(--surface); color: var(--ink); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--onaccent); }
+main { padding: 20px; }
+h2 { font-size: 24px; margin: 0 0 4px; line-height: 1.3; }
+.muted { color: var(--muted); }
+.tag { display: inline-block; font-size: 12px; padding: 0 9px; border-radius: 20px; background: var(--tint); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.shot { display: block; width: 100%; height: auto; }
+.pad { padding: 12px 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.chips span { border: 1px solid var(--field); border-radius: 20px; padding: 3px 12px; font-size: 13px; background: var(--surface); }
+.chips span.on { background: var(--ink); color: var(--canvas); border-color: var(--ink); }
+/* A: grid */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+/* B: one image-first column */
+.column { max-width: 560px; margin: 0 auto; display: grid; gap: 18px; }
+/* C: list with a fixed image column */
+.rows { display: grid; gap: 12px; }
+.row { display: grid; grid-template-columns: 240px 1fr; }
+.row .shot { height: 100%; object-fit: cover; }
+.split { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+.stack { display: grid; gap: 10px; align-content: start; }
+.field { border: 1px solid var(--field); border-radius: 8px; background: var(--surface); padding: 8px 10px; }
+.drop { border: 2px dashed var(--field); border-radius: var(--r); padding: 28px; text-align: center; background: var(--surface); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@container (max-width: 600px) {
+  .grid, .split { grid-template-columns: 1fr; }
+  .row { grid-template-columns: 1fr; }
+  .nav .wide { display: none; }
+  main { padding: 14px; }
+}
+</style>
+</head>
+<body>
+<h1>i18n Oops ロゴと配色の案</h1>
+<div class="controls">
+  <div class="group" data-key="plan"></div>
+  <div class="group" data-key="screen"></div>
+  <div class="group" data-key="width"></div>
+  <div class="group" data-key="theme"></div>
+</div>
+<p class="note" id="note"></p>
+<div class="frame" id="frame"></div>
+<script>
+const plans = {
+  a: { label: "A 豆腐", btnr: "10px", r: "14px", layout: "grid",
+    note: "<b>A 豆腐</b>：文字が表示できないときの四角（豆腐）をロゴにします。国際化の失敗だとひと目で伝わる案です。紺と朱の配色で、3列のカード一覧です。",
+    light: { canvas: "#f6f5f1", surface: "#ffffff", head: "#ffffff", headink: "#1d2340", ink: "#1d2340", muted: "#545a72", line: "#d9d8d0", field: "#7b8096", accent: "#b93a20", onaccent: "#ffffff", tint: "#fbe5de" },
+    dark: { canvas: "#14172a", surface: "#1e2238", head: "#1e2238", headink: "#eef0fa", ink: "#eef0fa", muted: "#b3b8d0", line: "#3a4060", field: "#7f86a8", accent: "#ff9a80", onaccent: "#3a0d03", tint: "#46291f" } },
+  b: { label: "B はみ出し", btnr: "99px", r: "18px", layout: "column",
+    note: "<b>B はみ出し</b>：訳文が長くてボタンからはみ出す、よくある失敗をロゴにします。紫と黄の配色で、画像を大きく見せる1列の一覧です。",
+    light: { canvas: "#faf7fc", surface: "#ffffff", head: "#43245c", headink: "#ffffff", ink: "#2a1a36", muted: "#65536f", line: "#e2d8e8", field: "#857391", accent: "#6b2f91", onaccent: "#ffffff", tint: "#fbedb0" },
+    dark: { canvas: "#191220", surface: "#241a2d", head: "#35224a", headink: "#ffffff", ink: "#f3ecf8", muted: "#c3b3cd", line: "#45344f", field: "#8d7a99", accent: "#f4d35e", onaccent: "#2a1a36", tint: "#4a3d17" } },
+  c: { label: "C 校正", btnr: "6px", r: "8px", layout: "rows",
+    note: "<b>C 校正</b>：いまの緑を引き継ぎ、校正の挿入記号をロゴにします。「直せばよくなる」という姿勢を示します。画像と本文を横に並べ、本文を読みやすくした一覧です。現行からの変更が最も小さい案です。",
+    light: { canvas: "#f7f7ed", surface: "#fffefa", head: "#fffefa", headink: "#1c3128", ink: "#1c3128", muted: "#4e6052", line: "#cbd4c7", field: "#788779", accent: "#1c593e", onaccent: "#fffefa", tint: "#e3efe0" },
+    dark: { canvas: "#171e19", surface: "#202923", head: "#202923", headink: "#e7f0e8", ink: "#e7f0e8", muted: "#aec4b5", line: "#45604f", field: "#788779", accent: "#a6e4b5", onaccent: "#153521", tint: "#283e30" } },
+};
+const marks = {
+  a: '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><rect x="9" y="6" width="14" height="20" fill="none" stroke="var(--onaccent)" stroke-width="2.5"/><path d="M13 13.5a3 3 0 1 1 4.6 2.6c-1.1.7-1.6 1.2-1.6 2.4" fill="none" stroke="var(--onaccent)" stroke-width="2.2"/><circle cx="16" cy="22" r="1.5" fill="var(--onaccent)"/></svg>',
+  b: '<svg width="40" height="30" viewBox="0 0 42 32" aria-hidden="true"><rect x="1.5" y="6" width="28" height="20" rx="10" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8 16h31" stroke="#f4d35e" stroke-width="6" stroke-linecap="round"/></svg>',
+  c: '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="var(--tint)"/><path d="M16 4v10M11 9h10" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"/><path d="M6 27c5-1 8-5 10-9 2 4 5 8 10 9" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+};
+// Placeholder screenshots of made-up mishaps.
+const art = (kind) => {
+  const t = (x, y, s, size = 16, fill = "#333") => `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" font-family="system-ui">${s}</text>`;
+  const box = (x, y, w, h, stroke = "#888", fill = "#fff") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
+  const body = {
+    zip: t(30, 55, "Postal code") + box(30, 68, 260, 40, "#c0392b") + t(42, 94, "K1A 0B1") + t(30, 132, "Enter 7 digits.", 14, "#c0392b") + box(30, 148, 100, 34, "#555", "#555") + t(62, 170, "Next", 14, "#fff"),
+    date: t(30, 60, "Expiry date", 14) + t(30, 120, "03/04/05", 52) + t(30, 160, "?", 28, "#c0392b"),
+    button: t(30, 55, "Einstellungen", 14) + box(30, 90, 130, 44, "#2563a8", "#2563a8") + t(42, 118, "Änderungen speichern", 17, "#111"),
+  }[kind];
+  return `<svg class="shot" viewBox="0 0 320 200" role="img" aria-label="投稿画像の例"><rect width="320" height="200" fill="#e9edf2"/>${body}</svg>`;
+};
+const posts = [
+  ["zip", "入力フォーム", "海外の住所を入力しようとしたら、郵便番号が数字しか受け付けられませんでした。", "山田 花子"],
+  ["date", "日付・時刻", "日付が 03/04/05 とだけ書かれていて、どれが年かわかりません。", "Olivia"],
+  ["button", "翻訳", "ドイツ語にすると、ボタンから文字がはみ出します。", "Ren"],
+];
+const card = ([kind, tag, body, author]) => `<article class="card">${art(kind)}<div class="pad"><span class="tag">${tag}</span><p style="margin:6px 0;font-weight:650">${body}</p><span class="muted">${author} · 2026/12/27</span></div></article>`;
+const row = (post) => card(post).replace('class="card"', 'class="card row"');
+const screens = {
+  home: (p) => `<h2>新着の事例</h2><div class="muted">名前・日付・翻訳。日常で見つけた国際化のつまずき。</div>
+    <div class="chips"><span class="on">すべて</span><span>人名</span><span>日付・時刻</span><span>翻訳</span><span>入力フォーム</span><span>新着順 ▾</span></div>
+    <div class="${{ grid: "grid", column: "column", rows: "rows" }[p.layout]}">${posts.map(p.layout === "rows" ? row : card).join("")}</div>`,
+  detail: () => `<p style="margin-top:0">← 新着の事例</p><div class="split"><div class="card">${art("zip")}</div><div class="stack">
+    <div><span class="tag">入力フォーム</span> <span class="muted">2026年12月27日</span></div>
+    <p style="font-size:17px;margin:0">海外の住所を入力しようとしたら、郵便番号が数字しか受け付けられませんでした。カナダの郵便番号には英字が含まれます。</p>
+    <div class="muted">山田 花子 @hanako</div>
+    <div class="actions"><span class="btn">いいね 12</span><span class="btn">自分も経験した 5</span><span class="btn">勉強になった 8</span></div>
+    <div class="actions"><span class="btn primary">Xで共有</span><span class="btn">URLをコピー</span></div></div></div>`,
+  post: () => `<div style="max-width:560px;margin:0 auto" class="stack"><h2>新規投稿</h2>
+    <div class="drop"><b>画像を選ぶ</b><div class="muted">JPEG、PNG、WebPを1〜4枚。1枚10 MBまで。</div></div>
+    <label><b>本文</b><div class="field muted" style="min-height:96px">状況・問題点・気づいたこと</div></label>
+    <label><b>原文の言語</b><div class="field">日本語 ▾</div></label>
+    <label><b>基本タグ（任意）</b><div class="field">タグを選択 ▾</div></label>
+    <div><span class="btn primary">公開前に確認</span></div></div>`,
+};
+const options = {
+  plan: Object.fromEntries(Object.entries(plans).map(([k, v]) => [k, v.label])),
+  screen: { home: "ホーム", detail: "投稿詳細", post: "投稿作成" },
+  width: { desktop: "PC幅", mobile: "スマホ幅" },
+  theme: { light: "ライト", dark: "ダーク" },
+};
+const state = { plan: "a", screen: "home", width: "desktop", theme: "light" };
+function render() {
+  const p = plans[state.plan];
+  for (const group of document.querySelectorAll(".group")) {
+    for (const b of group.children) b.setAttribute("aria-pressed", state[group.dataset.key] === b.value);
+  }
+  document.getElementById("note").innerHTML = p.note;
+  const frame = document.getElementById("frame");
+  frame.className = `frame ${state.width}`;
+  const vars = Object.entries({ ...p[state.theme], r: p.r, btnr: p.btnr }).map(([k, v]) => `--${k}:${v}`).join(";");
+  frame.innerHTML = `<div class="app" style="${vars}"><header class="bar"><div class="logo">${marks[state.plan]}<span>i18n Oops</span></div>
+    <div class="nav"><span class="wide">新着の事例</span><span class="btn primary" ${state.plan === "b" ? 'style="background:#f4d35e;border-color:#f4d35e;color:#2a1a36"' : ""}>投稿する</span><span class="wide">ログイン</span><span>日本語 / EN</span></div></header>
+    <main>${screens[state.screen](p)}</main></div>`;
+}
+for (const group of document.querySelectorAll(".group")) {
+  for (const [value, label] of Object.entries(options[group.dataset.key])) {
+    const b = document.createElement("button");
+    b.type = "button"; b.value = value; b.textContent = label;
+    b.onclick = () => { state[group.dataset.key] = value; render(); };
+    group.append(b);
+  }
+}
+const asked = new URLSearchParams(location.hash.slice(1));
+for (const [k, v] of asked) if (options[k]?.[v]) state[k] = v;
+render();
+</script>
+</body>
+</html>
