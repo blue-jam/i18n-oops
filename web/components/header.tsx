@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { HeaderAccount } from "@/components/header-account";
 import { HeaderNavigation } from "@/components/header-navigation";
+import { Logo } from "@/components/logo";
 import { locales, messages, type Locale } from "@/lib/messages";
 import { reviewMessages } from "@/lib/review-messages";
 
@@ -11,7 +12,7 @@ export function Header({ locale, path = "", admin = false }: { locale: Locale; p
     <header className="site-header">
       <div className="shell header-inner">
         <Link className="wordmark" href={admin ? `/${locale}/admin` : `/${locale}`}>
-          <span className="mark" aria-hidden="true">!</span> i18n Oops
+          <Logo /> i18n Oops
         </Link>
         <HeaderNavigation label={locale === "ja" ? "サイトメニュー" : "Site menu"}>
           {admin ? <span>{text.admin}</span> : <>
