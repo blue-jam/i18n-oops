@@ -1,8 +1,10 @@
 use std::{
     collections::HashMap,
+    sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use futures_core::future::BoxFuture;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use openssl::x509::X509;
 use serde::Deserialize;
@@ -153,7 +155,15 @@ impl Auth {
         Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs())
     }
 
-    pub fn withdrawal_available(&self) -> bool {
+    /// The deletion of the token owner's account, or `None` when deletion isn't configured.
+    pub fn account_deletion(self: Arc<Self>, token: String) -> Option<BoxFuture<'static, bool>> {
+        if !self.deletion_available() {
+            return None;
+        }
+        Some(Box::pin(async move { self.delete_user(&token).await }))
+    }
+
+    pub fn deletion_available(&self) -> bool {
         #[cfg(debug_assertions)]
         if !self.test_tokens.is_empty() {
             return true;
@@ -161,7 +171,8 @@ impl Auth {
         !self.web_api_key.is_empty()
     }
 
-    pub async fn delete_user(&self, token: &str) -> bool {
+    /// Returns `true` once the account of the token's owner is gone.
+    async fn delete_user(&self, token: &str) -> bool {
         #[cfg(debug_assertions)]
         if self.test_tokens.iter().any(|(_, secret)| secret == token) {
             return true;

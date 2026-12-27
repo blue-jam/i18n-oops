@@ -11,6 +11,7 @@ async-graphql = { version = "=7.2.1", default-features = false, features = ["tim
 axum = { version = "0.8", features = ["multipart"] }
 time = { version = "0.3", features = ["parsing", "formatting"] }
 dotenvy = "0.15"
+futures-core = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 jsonwebtoken = { version = "10", default-features = false, features = ["aws_lc_rs"] }
 openssl = "0.10"

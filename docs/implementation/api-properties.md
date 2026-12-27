@@ -47,7 +47,7 @@
 | `requestTranslation` | 有効な利用者だけが公開中の投稿の別言語への翻訳を依頼できる。保留中や公開済みなら枠を消費せず成功を返す。失敗後の再依頼は新規受付と同じ上限を適用する。 | `required_role`、`has_enabled_role`、`translation_needs_intake`、`next_daily_count`、`translation_queue_has_room` |
 | `finishTranslation` | 有効な管理者だけが公開中の投稿の保留中翻訳を公開、または失敗として記録できる。本文と画像の並びに対応する代替テキストを検査する。原文や公開済み翻訳は変更しない。投稿の削除と同じ行ロックを使い、削除済み投稿には結果を残さない。 | `translation_can_finish`、`translation_delete_and_finish`、`required_role`、`validate_post_content`。実際のSQLの競合は結合テストで確認する。 |
 
-## 操作全体の契約（試作: `react`）
+## 操作全体の契約（試作: `react`、`withdraw`）
 
 上の表の多くは判断の関数だけを検証します。`react` は、本番で実行する処理順序そのものに事前・事後条件を付けています。
 
@@ -67,6 +67,26 @@
 定理から、同じ指定で2回成功しても2回目はリアクションを変えないこと（`repeating_changes_nothing`）も導きます。
 
 信頼する仮定（`assumed_*` の4つ）はSQLを呼ぶ関数についてのもので、結合テストで確認します。行ロックで読んだ事実がコミットまで変わらないこと、コミットしないトランザクションは破棄されることも仮定します。定理が扱わないのは、データベースの失敗時の細部、失敗がなければ必ず成功すること、コミットの応答が失われた場合の結果です。HTTPとGraphQLの層も対象外です。
+
+### `withdraw`
+
+[withdraw_spec.rs](../../backend/src/withdraw_spec.rs) と [withdraw.rs](../../backend/src/withdraw.rs) を同じ構成にしています。データベースの定理はコミット済みの内容について述べ、DBやFirebaseの失敗時も成り立ちます。
+
+| 定理 | 内容 |
+| --- | --- |
+| `stale_authentication_changes_nothing` | 5分以内の再認証がなければ、何も変わらない |
+| `unconfigured_deletion_changes_nothing` | Firebaseの削除が未設定なら、何も変わらない |
+| `non_member_identity_changes_nothing` | 利用者以外は退会できない |
+| `unknown_account_changes_nothing` | 登録も退会記録もないUIDでは、何も変わらない |
+| `member_data_is_erased_all_or_nothing` | 本人のデータは全部消えるか、まったく変わらない。無効化された利用者も対象 |
+| `other_people_are_unaffected` | 他人の投稿、記録、Firebaseアカウントは変わらない |
+| `firebase_is_deleted_only_after_local_data` | Firebaseを消すのは、アプリ内の削除と退会記録の後 |
+| `success_is_recorded` | 成功時は、本人がアプリになく、完了の記録がある |
+| `success_deletes_the_firebase_account` | 未完了の状態から成功したら、Firebaseアカウントは消えている |
+| `finished_withdrawal_changes_nothing` | 完了済みの退会を呼び直しても、何も変わらない |
+| `pending_deletion_can_be_retried` | Firebaseの削除が保留なら、再試行できる状態が残る |
+
+信頼する仮定（`assumed_*`）には、SQLと外部キーの連鎖削除が本人のものだけを消すことが含まれます。結合テストが退会前後の各テーブルを確認します。渡すトークンと認証時刻が本人のものであること、アカウントのロックで本人の行が変わらないことも仮定します。途中でプロセスが停止した場合は定理の対象外ですが、Firebaseの削除を呼ぶには、コミット済みの削除と退会記録が呼び出し条件になります。
 
 ## HTTP
 

@@ -16,4 +16,12 @@ verus! {
 #[allow(dead_code)]
 pub struct ExReactTx(crate::react::ReactTx);
 
+// TRUSTED: an opaque handle. Its state is described only by `withdraw_spec::world` and the assumptions
+// in withdraw_spec.rs, which assume that the locks keep the facts read there unchanged until commit and
+// that dropping an uncommitted transaction discards its writes.
+#[verifier::external_type_specification]
+#[verifier::external_body]
+#[allow(dead_code)]
+pub struct ExWithdrawWorld(crate::withdraw::WithdrawWorld);
+
 } // verus!

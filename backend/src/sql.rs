@@ -1,6 +1,6 @@
 //! SQL shared by verified operations and the service layer.
 
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 /// Commits and logs the outcome either way. Callers do not log the failure again.
@@ -59,4 +59,64 @@ pub(crate) async fn set_reaction(
         .execute(connection)
         .await?;
     Ok(())
+}
+
+pub async fn lock_account_changes(connection: &mut PgConnection, uid: &str) -> sqlx::Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(uid)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+pub async fn withdrawal_marker(
+    connection: &mut PgConnection,
+    uid: &str,
+) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "SELECT firebase_deleted_at IS NOT NULL FROM account_withdrawals
+         WHERE uid_digest = sha256(convert_to($1, 'UTF8'))",
+    )
+    .bind(uid)
+    .fetch_optional(connection)
+    .await
+}
+
+pub(crate) async fn lock_identity(
+    connection: &mut PgConnection,
+    uid: &str,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT kind FROM identities WHERE firebase_uid = $1 FOR UPDATE")
+        .bind(uid)
+        .fetch_optional(connection)
+        .await
+}
+
+pub(crate) async fn delete_local_account(
+    connection: &mut PgConnection,
+    uid: &str,
+) -> sqlx::Result<()> {
+    for statement in [
+        "DELETE FROM posts WHERE owner_uid = $1",
+        "DELETE FROM daily_posts WHERE owner_uid = $1",
+        "DELETE FROM identities WHERE firebase_uid = $1",
+        "INSERT INTO account_withdrawals (uid_digest) VALUES (sha256(convert_to($1, 'UTF8')))",
+    ] {
+        sqlx::query(statement)
+            .bind(uid)
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn finish_withdrawal(pool: &PgPool, uid: &str) -> sqlx::Result<u64> {
+    let result = sqlx::query(
+        "UPDATE account_withdrawals SET firebase_deleted_at = now()
+         WHERE uid_digest = sha256(convert_to($1, 'UTF8')) AND firebase_deleted_at IS NULL",
+    )
+    .bind(uid)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
 }

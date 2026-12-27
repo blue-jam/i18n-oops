@@ -994,6 +994,7 @@ dependencies = [
  "async-graphql",
  "axum",
  "dotenvy",
+ "futures-core",
  "image",
  "jsonwebtoken",
  "openssl",

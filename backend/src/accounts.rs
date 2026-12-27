@@ -1,13 +1,13 @@
+use i18n_oops_api::withdraw::{self, WithdrawError, WithdrawWorld};
 use sqlx::PgPool;
 
 use crate::{
     App,
-    api_policy::{self, AccountStatus, RestrictedOperation, Withdrawal},
-    auth::Auth,
+    api_policy::{self, AccountStatus, RestrictedOperation},
     identity::Identity,
     input::short_text,
     models::Profile,
-    service_error::{Result, db_error},
+    service_error::{Result, ServiceError, db_error},
     store::accounts as store,
     transaction::commit,
 };
@@ -131,44 +131,17 @@ pub async fn update_profile(
 }
 
 pub async fn withdraw(app: &App, identity: &Identity) -> Result<bool> {
-    if !Auth::now().is_some_and(|now| api_policy::recent_authentication(now, identity.auth_time)) {
-        return Err("reauthentication_required".into());
-    }
-    if !app.auth.withdrawal_available() {
-        return Err("withdrawal_unavailable".into());
-    }
-    let mut tx = app.pool.begin().await.map_err(db_error)?;
-    store::lock_account_changes(&mut tx, &identity.uid)
+    let deletion = app.auth.clone().account_deletion(identity.token.clone());
+    let mut world = WithdrawWorld::new(app.pool.clone(), deletion);
+    withdraw::withdraw(&mut world, &identity.uid, identity.auth_time)
         .await
-        .map_err(db_error)?;
-    let role = store::lock_identity(&mut tx, &identity.uid)
-        .await
-        .map_err(db_error)?;
-    let marker = if role.is_none() {
-        store::withdrawal_marker(&mut tx, &identity.uid)
-            .await
-            .map_err(db_error)?
-    } else {
-        None
-    };
-    match api_policy::withdrawal_action(role.as_deref(), marker) {
-        Withdrawal::DeleteLocalData => store::delete_local_account(&mut tx, &identity.uid)
-            .await
-            .map_err(db_error)?,
-        Withdrawal::RetryFirebase => {}
-        Withdrawal::AlreadyFinished => return Ok(true),
-        Withdrawal::Reject => return Err("forbidden".into()),
-    }
-    commit(tx, "withdraw").await?;
-
-    // The local deletion is committed before calling Firebase. The withdrawal
-    // marker blocks registration and lets the same user retry Firebase deletion.
-    if !app.auth.delete_user(&identity.token).await {
-        return Err("firebase_deletion_pending".into());
-    }
-    let recorded = store::finish_withdrawal(&app.pool, &identity.uid)
-        .await
-        .map_err(db_error)?;
-    tracing::info!(recorded, "Committed Firebase deletion record");
-    Ok(true)
+        .map_err(|error| {
+            ServiceError(match error {
+                WithdrawError::ReauthenticationRequired => "reauthentication_required",
+                WithdrawError::Unavailable => "withdrawal_unavailable",
+                WithdrawError::Forbidden => "forbidden",
+                WithdrawError::FirebaseDeletionPending => "firebase_deletion_pending",
+                WithdrawError::Database => "database_unavailable",
+            })
+        })
 }

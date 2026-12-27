@@ -447,8 +447,32 @@ try {
   assert.equal((await graphql(react, { ...like, id: ids[3] }, otherAuthorization)).data.react, true);
   assert.equal((await graphql(requestTranslation, { ...target, id: otherId }, otherAuthorization)).data.requestTranslation, true);
   assert.equal((await graphql(report, { id: ids[3] }, otherAuthorization)).data.reportPost, true);
+  // The verified contract assumes what the delete and its cascades remove and keep.
+  const owned = "SELECT id FROM posts WHERE owner_uid = 'local-test-other'";
+  const othersRows = () => sql(`SELECT concat_ws(' ',
+    (SELECT count(*) FROM identities WHERE firebase_uid <> 'local-test-other'),
+    (SELECT count(*) FROM profiles WHERE firebase_uid <> 'local-test-other'),
+    (SELECT count(*) FROM posts WHERE owner_uid <> 'local-test-other'),
+    (SELECT count(*) FROM post_images WHERE post_id NOT IN (${owned})),
+    (SELECT count(*) FROM post_tags WHERE post_id NOT IN (${owned})),
+    (SELECT count(*) FROM translations WHERE post_id NOT IN (${owned})),
+    (SELECT count(*) FROM reactions WHERE member_uid <> 'local-test-other' AND post_id NOT IN (${owned})),
+    (SELECT count(*) FROM reports WHERE post_id NOT IN (${owned})),
+    (SELECT count(*) FROM tag_requests),
+    (SELECT count(*) FROM daily_posts WHERE owner_uid <> 'local-test-other'),
+    (SELECT count(*) FROM daily_translations WHERE member_uid <> 'local-test-other'))`);
+  const keptRows = othersRows();
+  const ownImages = sql(`SELECT string_agg(quote_literal(id), ',') FROM post_images WHERE post_id IN (${owned})`);
   assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
   assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
+  assert.equal(othersRows(), keptRows);
+  for (const [table, column] of [["identities", "firebase_uid"], ["profiles", "firebase_uid"], ["posts", "owner_uid"],
+    ["reactions", "member_uid"], ["reports", "reporter_uid"], ["tag_requests", "member_uid"],
+    ["daily_posts", "owner_uid"], ["daily_translations", "member_uid"]]) {
+    assert.equal(sql(`SELECT count(*) FROM ${table} WHERE ${column} = 'local-test-other'`), "0", table);
+  }
+  assert.equal(sql(`SELECT count(*) FROM post_images WHERE id IN (${ownImages})`), "0");
+  assert.equal(sql(`SELECT count(*) FROM translations WHERE post_id = '${otherId}'`), "0");
   assert.deepEqual((await graphql(reactions, { id: ids[3] })).data.reactions, []);
   assert.deepEqual((await graphql(reportList, {}, adminAuthorization)).data.reports.map((item) => item.postId), [ids[3]]);
   assert.equal(sql(`SELECT reporter_uid IS NULL FROM reports WHERE post_id = '${ids[3]}'`), "t");
