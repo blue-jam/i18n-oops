@@ -1,11 +1,18 @@
-//! The `react` operation: its contract, the production code that meets it, and the database
-//! operations the contract takes on trust.
+//! The `react` operation: the production code and its database calls. The specification is in
+//! `react_spec.rs`.
 
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 use vstd::prelude::*;
 
 use crate::api_policy::{self, RestrictedOperation};
+#[cfg(verus_only)]
+use crate::react_spec::{
+    assumed_commit, assumed_lock_public_post, assumed_lock_role, assumed_set_reaction,
+    forbidden_means_non_member, non_member_changes_nothing, not_found_means_unpublished,
+    success_adds_the_reaction, success_is_authorized_and_committed, success_keeps_roles_and_posts,
+    success_removes_the_reaction, tx_view, unpublished_post_changes_nothing,
+};
 use crate::sql;
 
 impl ReactionKind {
@@ -54,22 +61,12 @@ pub enum ReactError {
     Database,
 }
 
-/// What the transaction sees, and whether it has committed.
-pub uninterp spec fn tx_view(tx: &ReactTx) -> crate::react_spec::TxView;
-
 // TRUSTED: sql::lock_role selects the identity row only when its kind is `kind` and it is
 // enabled. The integration test covers members, administrators and disabled accounts.
 #[verifier::external_body]
 async fn lock_role(db: &mut ReactTx, uid: &str, kind: &str) -> (result: Result<Option<(String, bool)>, ReactError>)
     ensures
-        tx_view(final(db)) == tx_view(old(db)),
-        match result {
-            Ok(Some(row)) => tx_view(old(db)).state.identities.contains_key(uid@)
-                && tx_view(old(db)).state.identities[uid@] == (row.0@, row.1),
-            Ok(None) => !(tx_view(old(db)).state.identities.contains_key(uid@)
-                && tx_view(old(db)).state.identities[uid@] == (kind@, true)),
-            Err(error) => error is Database,
-        },
+        assumed_lock_role(tx_view(old(db)), tx_view(final(db)), uid@, kind@, result),
 {
     sql::lock_role(db.connection()?, uid, kind).await.map_err(log_failure)
 }
@@ -79,11 +76,7 @@ async fn lock_role(db: &mut ReactTx, uid: &str, kind: &str) -> (result: Result<O
 #[verifier::external_body]
 async fn lock_public_post(db: &mut ReactTx, post: u128) -> (result: Result<bool, ReactError>)
     ensures
-        tx_view(final(db)) == tx_view(old(db)),
-        match result {
-            Ok(found) => found == tx_view(old(db)).state.public_posts.contains(post),
-            Err(error) => error is Database,
-        },
+        assumed_lock_public_post(tx_view(old(db)), tx_view(final(db)), post, result),
 {
     let found = sql::lock_public_post(db.connection()?, Uuid::from_u128(post))
         .await
@@ -102,18 +95,7 @@ async fn set_reaction(
     selected: bool,
 ) -> (result: Result<(), ReactError>)
     ensures
-        tx_view(final(db)).committed == tx_view(old(db)).committed,
-        match result {
-            Ok(()) => tx_view(final(db)).state == (crate::react_spec::State {
-                reactions: if selected {
-                    tx_view(old(db)).state.reactions.insert((post, uid@, kind))
-                } else {
-                    tx_view(old(db)).state.reactions.remove((post, uid@, kind))
-                },
-                ..tx_view(old(db)).state
-            }),
-            Err(error) => error is Database,
-        },
+        assumed_set_reaction(tx_view(old(db)), tx_view(final(db)), uid@, post, kind, selected, result),
 {
     sql::set_reaction(db.connection()?, Uuid::from_u128(post), uid, kind.key(), selected)
         .await
@@ -125,11 +107,7 @@ async fn set_reaction(
 #[verifier::external_body]
 async fn commit(db: &mut ReactTx) -> (result: Result<(), ReactError>)
     ensures
-        tx_view(final(db)).state == tx_view(old(db)).state,
-        match result {
-            Ok(()) => tx_view(final(db)).committed,
-            Err(error) => error is Database,
-        },
+        assumed_commit(tx_view(old(db)), tx_view(final(db)), result),
 {
     let tx = db.tx.take().ok_or(ReactError::Database)?;
     sql::commit(tx, "react").await.map_err(|_| ReactError::Database)
@@ -137,8 +115,7 @@ async fn commit(db: &mut ReactTx) -> (result: Result<(), ReactError>)
 
 /// Adds or removes one of the actor's reactions. `Ok(false)` means there is no public post.
 ///
-/// Unless the database fails, the result and the state are those of `react_spec::transition`,
-/// and the transaction commits exactly when the reaction was applied.
+/// Each `ensures` line names a theorem in `react_spec.rs`.
 #[allow(clippy::question_mark)]
 pub async fn react(
     db: &mut ReactTx,
@@ -148,21 +125,14 @@ pub async fn react(
     selected: bool,
 ) -> (result: Result<bool, ReactError>)
     ensures
-        ({
-            let input = crate::react_spec::Input { actor: actor@, post, kind, selected };
-            let (state, outcome) = crate::react_spec::transition(tx_view(old(db)).state, input);
-            match result {
-                Ok(true) => outcome == crate::react_spec::Outcome::Applied && tx_view(final(db)).state == state
-                    && tx_view(final(db)).committed,
-                Ok(false) => outcome == crate::react_spec::Outcome::NotFound && tx_view(final(db)).state == state
-                    && tx_view(final(db)).committed == tx_view(old(db)).committed,
-                Err(ReactError::Forbidden) => outcome == crate::react_spec::Outcome::Forbidden
-                    && tx_view(final(db)).state == state
-                    && tx_view(final(db)).committed == tx_view(old(db)).committed,
-                // A failed operation may leave writes in the transaction. Dropping it discards them.
-                Err(ReactError::Database) => true,
-            }
-        }),
+        non_member_changes_nothing(tx_view(old(db)), tx_view(final(db)), actor@, result),
+        unpublished_post_changes_nothing(tx_view(old(db)), tx_view(final(db)), actor@, post, result),
+        forbidden_means_non_member(tx_view(old(db)), actor@, result),
+        not_found_means_unpublished(tx_view(old(db)), post, result),
+        success_is_authorized_and_committed(tx_view(old(db)), tx_view(final(db)), actor@, post, result),
+        success_adds_the_reaction(tx_view(old(db)), tx_view(final(db)), actor@, post, kind, selected, result),
+        success_removes_the_reaction(tx_view(old(db)), tx_view(final(db)), actor@, post, kind, selected, result),
+        success_keeps_roles_and_posts(tx_view(old(db)), tx_view(final(db)), result),
 {
     proof {
         reveal_strlit("member");

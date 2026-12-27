@@ -8,8 +8,8 @@ verus! {} // verus!
 
 verus! {
 
-// TRUSTED: an opaque handle. Its state is described only by `react::tx_view` and the contracts in
-// react.rs, which assume that row locks keep the facts read there unchanged until commit and that
+// TRUSTED: an opaque handle. Its state is described only by `react_spec::tx_view` and the assumptions
+// in react_spec.rs, which assume that row locks keep the facts read there unchanged until commit and that
 // dropping an uncommitted transaction discards its writes.
 #[verifier::external_type_specification]
 #[verifier::external_body]
