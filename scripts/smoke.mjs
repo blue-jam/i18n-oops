@@ -288,7 +288,13 @@ try {
   for (let number = 1; number <= 5; number += 1) {
     assert.equal((await fromSource("source@example.com", `2001:db8::${number}`)).data.sendInquiry, true);
   }
-  assert.equal((await fromSource("source@example.com", "2001:db8::6")).errors[0].message, "inquiry_limit");
+  for (const address of ["2001:db8::6", "[2001:db8::7]", "[2001:db8::8]:443"]) {
+    assert.equal((await fromSource("source@example.com", address)).errors[0].message, "inquiry_limit");
+  }
+  for (let number = 1; number <= 5; number += 1) {
+    assert.equal((await fromSource("port@example.com", `198.51.100.7:${50000 + number}`)).data.sendInquiry, true);
+  }
+  assert.equal((await fromSource("port@example.com", "198.51.100.7")).errors[0].message, "inquiry_limit");
   assert.equal((await fromSource("source@example.com", "192.0.2.1")).data.sendInquiry, true);
   sql(`INSERT INTO inquiries (reply_to, body) SELECT 'quota@example.com', 'Test' FROM generate_series(1,${59 - stored()})`);
   const intake = await Promise.all([graphql(send, { email: "one@example.com" }), graphql(send, { email: "two@example.com" })]);

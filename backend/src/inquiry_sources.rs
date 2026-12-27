@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    net::{IpAddr, Ipv6Addr},
+    net::{IpAddr, Ipv6Addr, SocketAddr},
     sync::{
         Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -23,10 +23,30 @@ pub struct Sender {
 impl Sender {
     pub fn new(address: Option<&str>) -> Self {
         Self {
-            source: address.and_then(|value| value.parse().ok()).map(network),
+            source: address.and_then(parse_address).map(network),
             used: AtomicBool::new(false),
         }
     }
+}
+
+/// Reads the address forms that proxies write: bare, bracketed IPv6, or with a port.
+fn parse_address(value: &str) -> Option<IpAddr> {
+    let value = value.trim();
+    let bracketed = value
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'));
+    let address = bracketed
+        .unwrap_or(value)
+        .parse()
+        .ok()
+        .or_else(|| value.parse::<SocketAddr>().ok().map(|socket| socket.ip()));
+    if address.is_none() {
+        // The value itself stays out of the log, since no address is stored.
+        tracing::warn!(
+            "Ignoring an unreadable client address; no per-source inquiry limit applies"
+        );
+    }
+    address
 }
 
 /// An IPv6 sender usually holds a whole /64, so it counts as one source.
