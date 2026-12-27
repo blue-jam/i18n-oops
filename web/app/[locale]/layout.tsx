@@ -10,6 +10,9 @@ import { isLocale, messages } from "@/lib/messages";
 import { siteOrigin } from "@/lib/urls";
 import "../globals.css";
 
+// The CSP nonce in proxy.ts differs per request, so no page can be prerendered.
+export const dynamic = "force-dynamic";
+
 type Props = { children: ReactNode; params: Promise<{ locale: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
