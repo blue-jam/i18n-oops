@@ -11,11 +11,8 @@ assert.ok(member && other && admin && process.env.DATABASE_URL, "Set the test to
 
 function sql(statement) {
   return execFileSync(process.env.SMOKE_PSQL ?? "psql", [
-    "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", statement,
-  ], {
-    encoding: "utf8",
-    env: { ...process.env, PGDATABASE: process.env.DATABASE_URL },
-  }).trim();
+    "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "--dbname", process.env.DATABASE_URL, "-c", statement,
+  ], { encoding: "utf8" }).trim();
 }
 
 sql(`INSERT INTO identities (firebase_uid, kind, enabled) VALUES ('local-test-admin', 'admin', true);
