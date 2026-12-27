@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { accountMessages } from "@/lib/account-messages";
+import { legalDocuments } from "@/lib/legal";
 import { isLocale, messages } from "@/lib/messages";
 import { siteOrigin } from "@/lib/urls";
 import "../globals.css";
@@ -33,7 +34,11 @@ export default async function LocaleLayout({ children, params }: Props) {
           <div className="shell footer-inner">
             <span className="wordmark"><span className="mark" aria-hidden="true">!</span> i18n Oops</span>
             <p>{messages[locale].about}</p>
-            <Link href={`/${locale}/contact`}>{accountMessages[locale].contact}</Link>
+            <nav className="actions" aria-label={messages[locale].siteInformation}>
+              <Link className="menu-link" href={`/${locale}/terms`}>{legalDocuments[locale].terms.title}</Link>
+              <Link className="menu-link" href={`/${locale}/privacy`}>{legalDocuments[locale].privacy.title}</Link>
+              <Link className="menu-link" href={`/${locale}/contact`}>{accountMessages[locale].contact}</Link>
+            </nav>
           </div>
         </footer>
       </body>

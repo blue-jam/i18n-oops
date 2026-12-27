@@ -7,6 +7,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { accountMessages, errorMessage } from "@/lib/account-messages";
 import { AccountAccessDocument, RegisterDocument, type AccountAccessQuery } from "@/lib/generated";
 import { requestGraphQL } from "@/lib/graphql";
+import { legalDocuments } from "@/lib/legal";
 import type { Locale } from "@/lib/messages";
 import { reviewMessages } from "@/lib/review-messages";
 import { SignIn } from "./sign-in";
@@ -118,8 +119,14 @@ function Registration({ locale, user, back, registered }: {
     <input id="user-id" name="userId" required minLength={3} maxLength={20}
       autoComplete="username" aria-describedby="user-id-hint" />
     <p className="hint" id="user-id-hint">{text.userIdHint}</p>
+    <p id="consent">{review.consent}</p>
+    <ul>
+      {(["terms", "privacy"] as const).map((name) => <li key={name}>
+        <a href={`/${locale}/${name}`} target="_blank">{legalDocuments[locale][name].title}{review.newTab}</a>
+      </li>)}
+    </ul>
     <div className="actions">
-      <button className="button button-primary" disabled={busy}>{review.continueRegistration}</button>
+      <button className="button button-primary" aria-describedby="consent" disabled={busy}>{review.continueRegistration}</button>
       {back && <Link className="button" href={back}>{text.cancel}</Link>}
     </div>
     <p className="status" role="alert">{message}</p>
