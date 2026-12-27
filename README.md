@@ -75,3 +75,4 @@ cargo run --quiet --locked --manifest-path backend/Cargo.toml -- --schema > back
 - [要件定義](docs/requirements/README.md)
 - [実装・公開チェックリスト](docs/implementation/README.md)
 - [デザインシステム](DESIGN.md)
+- [バックアップと復元](docs/operations/backup.md)

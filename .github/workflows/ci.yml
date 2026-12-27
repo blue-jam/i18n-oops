@@ -68,6 +68,12 @@ jobs:
           curl --silent --show-error --fail --retry 15 --retry-connrefused http://127.0.0.1:4000/health
           curl --silent --show-error --fail --retry 15 --retry-connrefused http://127.0.0.1:3000/ja > /dev/null
           node scripts/smoke.mjs
+      - name: Rehearse a backup and restore
+        run: |
+          # The runner's PostgreSQL client is older than the server, so use the server's image.
+          docker run --rm --network host --volume "${GITHUB_WORKSPACE}:/repo:ro" \
+            --env DATABASE_URL=postgresql://i18n_oops:local_ci@127.0.0.1:5432/i18n_oops \
+            postgres:18 /repo/scripts/ops/test-restore.sh
       - name: Show server logs after a failed test
         if: failure()
         run: |
