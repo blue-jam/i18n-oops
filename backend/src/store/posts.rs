@@ -66,6 +66,16 @@ pub async fn public_post(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Post>> 
         .await
 }
 
+/// The owner's posts that moderation hid, which the public reads leave out.
+pub async fn hidden_owned(pool: &PgPool, uid: &str) -> sqlx::Result<Vec<Post>> {
+    let statement = format!(
+        "SELECT {POST_FIELDS}, 0::bigint AS score FROM posts p
+         WHERE p.owner_uid = $1 AND p.hidden_at IS NOT NULL
+         ORDER BY p.created_at DESC, p.id DESC LIMIT 30"
+    );
+    sqlx::query_as(&statement).bind(uid).fetch_all(pool).await
+}
+
 pub async fn public_image(
     pool: &PgPool,
     id: Uuid,

@@ -19,6 +19,10 @@ query PostDetail($id: UUID!) {
   post(id: $id) { ...PostFields }
 }
 
+query HiddenPosts {
+  hiddenPosts { id body language createdAt }
+}
+
 query AccountAccess {
   account { status profile { userId displayName } defaultLanguage }
 }

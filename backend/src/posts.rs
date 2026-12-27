@@ -101,6 +101,19 @@ pub async fn public_post(pool: &PgPool, id: Uuid) -> Result<Option<Post>> {
         .filter(|post| api_policy::public_post_visible(post.hidden)))
 }
 
+pub async fn hidden_posts(pool: &PgPool, identity: &Identity) -> Result<Vec<Post>> {
+    if !identity
+        .has_role(pool, RestrictedOperation::DeletePost)
+        .await
+        .map_err(db_error)?
+    {
+        return Err("forbidden".into());
+    }
+    store::hidden_owned(pool, &identity.uid)
+        .await
+        .map_err(db_error)
+}
+
 pub async fn public_image(pool: &PgPool, id: Uuid, variant: &str) -> Result<Option<Vec<u8>>> {
     let Some(thumbnail) = api_policy::image_variant(variant) else {
         return Ok(None);

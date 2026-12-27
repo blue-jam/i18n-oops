@@ -12,6 +12,7 @@ import { requestGraphQL } from "@/lib/graphql";
 import type { Locale } from "@/lib/messages";
 import { reviewMessages } from "@/lib/review-messages";
 import { userPath } from "@/lib/urls";
+import { HiddenPosts } from "./hidden-posts";
 import { MemberGate, type MemberAccount } from "./member-gate";
 
 export function AccountPanel({ locale }: { locale: Locale }) {
@@ -64,6 +65,7 @@ function Settings({ locale, user, account }: { locale: Locale; user: User; accou
       </div>
       <p className="status" role="status">{message}</p>
     </form>
+    <HiddenPosts locale={locale} user={user} />
     <section className="panel">
       <h2>{text.withdraw}</h2>
       <button type="button" className="button button-danger" onClick={() => setConfirmWithdrawal(true)}>{text.withdraw}</button>

@@ -57,6 +57,11 @@ export type PostDetailQueryVariables = Exact<{
 
 export type PostDetailQuery = { post: { id: string, body: string, language: string, createdAt: string, images: Array<{ id: string, alt: string, width: number, height: number }>, author: { userId: string, displayName: string } | null, tags: Array<{ id: string, nameJa: string, nameEn: string }> } | null };
 
+export type HiddenPostsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type HiddenPostsQuery = { hiddenPosts: Array<{ id: string, body: string, language: string, createdAt: string }> };
+
 export type AccountAccessQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -235,6 +240,7 @@ export type FinishTranslationMutation = { finishTranslation: boolean };
 
 export const FeedDocument = "fragment PostFields on Post{id body language createdAt images{id alt width height}author{userId displayName}tags{id nameJa nameEn}}query Feed($after:String$author:String$tags:[UUID!]$popular:Boolean){posts(after:$after author:$author tags:$tags popular:$popular){items{...PostFields}nextCursor}}";
 export const PostDetailDocument = "fragment PostFields on Post{id body language createdAt images{id alt width height}author{userId displayName}tags{id nameJa nameEn}}query PostDetail($id:UUID!){post(id:$id){...PostFields}}";
+export const HiddenPostsDocument = "query HiddenPosts{hiddenPosts{id body language createdAt}}";
 export const AccountAccessDocument = "query AccountAccess{account{status profile{userId displayName}defaultLanguage}}";
 export const PublicProfileDocument = "query PublicProfile($userId:String!){profile(userId:$userId){userId displayName}}";
 export const RegisterDocument = "mutation Register($userId:String!$displayName:String!){register(userId:$userId displayName:$displayName){userId}}";

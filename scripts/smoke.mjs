@@ -427,6 +427,11 @@ try {
   assert.equal(sql("SELECT count(*) FROM moderation_actions WHERE actor_uid = 'local-test-admin' AND action = 'hide'"), "1");
   assert.deepEqual((await graphql(adminRead, {}, adminAuthorization)).data.reports, []);
   assert.equal(sql(`SELECT count(*) FROM posts WHERE id = '${id}' AND hidden_at IS NOT NULL`), "1");
+  const hidden = "{hiddenPosts{id body}}";
+  forbidden(await graphql(hidden));
+  forbidden(await graphql(hidden, {}, adminAuthorization));
+  assert.deepEqual((await graphql(hidden, {}, otherAuthorization)).data.hiddenPosts, []);
+  assert.deepEqual((await graphql(hidden, {}, authorization)).data.hiddenPosts.map((item) => item.id), [id]);
   assert.equal((await graphql(editTags, { id, tags: [] }, authorization)).data.setPostTags, false);
   assert.equal(sql(`SELECT tag_id FROM post_tags WHERE post_id = '${id}'`), firstTag);
   assert.equal((await graphql(remove, { id }, authorization)).data.deletePost, true);

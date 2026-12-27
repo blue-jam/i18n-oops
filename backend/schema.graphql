@@ -85,6 +85,7 @@ type Profile {
 
 type Query {
 	posts(after: String, author: String, tags: [UUID!], popular: Boolean): PostPage!
+	hiddenPosts: [Post!]!
 	post(id: UUID!): Post
 	account: Account
 	profile(userId: String!): Profile

@@ -133,6 +133,11 @@ impl PostQuery {
         .await?)
     }
 
+    #[graphql(complexity = "30 * child_complexity + 1")]
+    async fn hidden_posts(&self, ctx: &Context<'_>) -> Result<Vec<Post>> {
+        Ok(posts::hidden_posts(&ctx.data::<App>()?.pool, identity(ctx)?).await?)
+    }
+
     async fn post(&self, ctx: &Context<'_>, id: Uuid) -> Result<Option<Post>> {
         Ok(posts::public_post(&ctx.data::<App>()?.pool, id).await?)
     }
