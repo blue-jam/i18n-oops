@@ -31,7 +31,7 @@ npm run dev
 
 ### Googleログインと利用者登録
 
-FirebaseプロジェクトでGoogleログインを有効にし、利用するドメインを承認済みドメインに追加します。Webアプリの設定を `web/.env.local` の `NEXT_PUBLIC_FIREBASE_*` に、同じプロジェクトIDを `backend/.env` の `FIREBASE_PROJECT_ID` に設定します。退会でFirebaseアカウントを削除するため、サーバーからIdentity Toolkit APIを利用できる同プロジェクトのAPIキーを `FIREBASE_WEB_API_KEY` に設定します。公開環境ではWeb側の `SITE_ORIGIN` にサイトのHTTPSオリジンを指定します。HTTPSのオリジンを指定すると、WebはHSTSを返し、HTTPの読み込みをHTTPSに切り替えます。問い合わせを送信元ごとに制限するには、Web側の `CLIENT_IP_HEADER` に、前段のリバースプロキシがクライアントのIPで上書きするヘッダー名（`x-real-ip` など）を指定します。未設定の場合は全体の上限だけが働きます。APIは `x-client-ip` を信用するため、外部から直接接続できないアドレスで待ち受けます。Next.jsの公開用Firebase設定はビルド時に読み込まれます。
+FirebaseプロジェクトでGoogleログインを有効にし、利用するドメインを承認済みドメインに追加します。Webアプリの設定を `web/.env.local` の `NEXT_PUBLIC_FIREBASE_*` に、同じプロジェクトIDを `backend/.env` の `FIREBASE_PROJECT_ID` に設定します。退会でFirebaseアカウントを削除するため、サーバーからIdentity Toolkit APIを利用できる同プロジェクトのAPIキーを `FIREBASE_WEB_API_KEY` に設定します。公開環境ではWeb側の `SITE_ORIGIN` にサイトのHTTPSオリジンを指定します。HTTPSのオリジンを指定すると、WebはHSTSを返し、HTTPの読み込みをHTTPSに切り替えます。`sitemap.xml` は新しい投稿から最大約1,000件を載せ、1時間キャッシュします。問い合わせを送信元ごとに制限するには、Web側の `CLIENT_IP_HEADER` に、前段のリバースプロキシがクライアントのIPで上書きするヘッダー名（`x-real-ip` など）を指定します。未設定の場合は全体の上限だけが働きます。APIは `x-client-ip` を信用するため、外部から直接接続できないアドレスで待ち受けます。Next.jsの公開用Firebase設定はビルド時に読み込まれます。
 
 [ログイン・投稿画面](http://localhost:3000/ja/account)でGoogleログインし、表示名とユーザーIDを登録して投稿します。試作で保存した投稿と画像は既存URLから閲覧でき、投稿の所有権と投稿枠は試作と分離されます。
 

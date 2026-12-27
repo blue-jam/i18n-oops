@@ -15,6 +15,13 @@ query Feed($after: String, $author: String, $tags: [UUID!], $popular: Boolean) {
   }
 }
 
+query SitemapPosts($after: String) {
+  posts(after: $after) {
+    items { id createdAt }
+    nextCursor
+  }
+}
+
 query PostDetail($id: UUID!) {
   post(id: $id) { ...PostFields }
 }

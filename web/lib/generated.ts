@@ -50,6 +50,13 @@ export type FeedQueryVariables = Exact<{
 
 export type FeedQuery = { posts: { nextCursor: string | null, items: Array<{ id: string, body: string, language: string, createdAt: string, images: Array<{ id: string, alt: string, width: number, height: number }>, author: { userId: string, displayName: string } | null, tags: Array<{ id: string, nameJa: string, nameEn: string }> }> } };
 
+export type SitemapPostsQueryVariables = Exact<{
+  after?: string | null | undefined;
+}>;
+
+
+export type SitemapPostsQuery = { posts: { nextCursor: string | null, items: Array<{ id: string, createdAt: string }> } };
+
 export type PostDetailQueryVariables = Exact<{
   id: string;
 }>;
@@ -239,6 +246,7 @@ export type FinishTranslationMutationVariables = Exact<{
 export type FinishTranslationMutation = { finishTranslation: boolean };
 
 export const FeedDocument = "fragment PostFields on Post{id body language createdAt images{id alt width height}author{userId displayName}tags{id nameJa nameEn}}query Feed($after:String$author:String$tags:[UUID!]$popular:Boolean){posts(after:$after author:$author tags:$tags popular:$popular){items{...PostFields}nextCursor}}";
+export const SitemapPostsDocument = "query SitemapPosts($after:String){posts(after:$after){items{id createdAt}nextCursor}}";
 export const PostDetailDocument = "fragment PostFields on Post{id body language createdAt images{id alt width height}author{userId displayName}tags{id nameJa nameEn}}query PostDetail($id:UUID!){post(id:$id){...PostFields}}";
 export const HiddenPostsDocument = "query HiddenPosts{hiddenPosts{id body language createdAt}}";
 export const AccountAccessDocument = "query AccountAccess{account{status profile{userId displayName}defaultLanguage}}";
