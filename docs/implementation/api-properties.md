@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | `register` | ログイン済みでロールも退会記録もないUIDに、利用者ロールとプロフィールを同時に作る。ユーザーIDは小文字で保存し、3〜20文字、両端は英数字、途中は英数字・`_`・`-`を受け付ける。予約語と重複IDを拒否する。表示名は空白を除いて1〜50書記素、最大512バイト。IDの競合でプロフィールを作れなかった場合は、作成途中のロールも残らない。 | `can_register`、`valid_user_id`、`reserved_user_id`、`text_within_limits` |
 | `updateProfile` | 利用者が自分の表示名と既定の投稿言語を変更できる。ユーザーIDは維持する。表示名は登録時と同じ制約を使い、既定言語には日本語・英語・未設定を受け付ける。 | `required_role`、`has_enabled_role`、`text_within_limits`、`supported_language` |
-| `withdraw` | 5分以内に再認証した利用者本人が、自分のプロフィール・投稿・画像など関連データを削除できる。Firebase側の削除が保留中なら、再試行はFirebase側から続ける。完了済みの再試行は成功を返す。退会記録が残る間は同じUIDでの再登録を拒否する。 | `recent_authentication`、`withdrawal_action`、`can_register` |
+| `withdraw` | 5分以内に再認証した利用者本人が、自分のプロフィール・投稿・画像など関連データを削除できる。Firebase側の削除が保留中なら、再試行はFirebase側から続ける。通報は、本人との紐付けを外して保存期間まで残す。完了済みの再試行は成功を返す。退会記録が残る間は同じUIDでの再登録を拒否する。 | `recent_authentication`、`withdrawal_action`、`can_register` |
 | `deletePost` | 有効な利用者は自分の投稿を削除できる。自分が所有する非表示投稿も対象になる。画像とタグの関連付けも削除し、日次投稿枠は戻らない。他人の投稿や存在しないIDには `false` を返す。 | `required_role`、`has_enabled_role`、`owner_can_change_post` |
 | `setPostTags` | 有効な利用者は、自分の公開中の投稿のタグだけを置き換えられる。リクエストのタグは10件まで。重複は1件にまとめ、空の配列はタグをすべて外す。未知のタグがあれば以前のタグを保持する。本文・画像・所有者は維持する。 | `required_role`、`has_enabled_role`、`owner_can_change_post`、`tag_selection_allowed` |
 | `reportPost` | 有効な利用者は公開中の投稿を通報できる。理由は空白を除いて1〜500書記素、最大4,096バイト。同じ利用者が同じ投稿を再通報しても、記録が残る間は1件として扱い、最初の理由を維持する。対象が非表示または不在なら `false` を返す。 | `required_role`、`has_enabled_role`、`public_post_visible`、`text_within_limits` |

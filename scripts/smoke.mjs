@@ -446,9 +446,12 @@ try {
   forbidden(await graphql("mutation{withdraw}", {}, adminAuthorization));
   assert.equal((await graphql(react, { ...like, id: ids[3] }, otherAuthorization)).data.react, true);
   assert.equal((await graphql(requestTranslation, { ...target, id: otherId }, otherAuthorization)).data.requestTranslation, true);
+  assert.equal((await graphql(report, { id: ids[3] }, otherAuthorization)).data.reportPost, true);
   assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
   assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
   assert.deepEqual((await graphql(reactions, { id: ids[3] })).data.reactions, []);
+  assert.deepEqual((await graphql(reportList, {}, adminAuthorization)).data.reports.map((item) => item.postId), [ids[3]]);
+  assert.equal(sql(`SELECT reporter_uid IS NULL FROM reports WHERE post_id = '${ids[3]}'`), "t");
   assert.deepEqual((await graphql(readTranslation, { id: otherId })).data.translations, []);
   assert.equal((await graphql(profileRead, { id: remainingHeaders === otherAuthorization ? remainingId : "mixed_id" })).data.profile, null);
   assert.equal((await graphql(query, { id: otherId })).data.post, null);
