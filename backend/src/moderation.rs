@@ -8,6 +8,7 @@ use crate::{
     models::{Inquiry, Report, Tag},
     service_error::{Result, db_error},
     store::moderation as store,
+    transaction::commit,
 };
 
 async fn admin(
@@ -28,7 +29,7 @@ pub async fn reports(pool: &PgPool, identity: &Identity) -> Result<Vec<Report>> 
     let mut tx = admin(pool, identity, RestrictedOperation::ListReports).await?;
     let mut reports = store::reports(&mut tx).await.map_err(db_error)?;
     reports.retain(|report| api_policy::pending_review(report.reviewed, report.hidden));
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "reports").await?;
     Ok(reports)
 }
 
@@ -36,7 +37,7 @@ pub async fn inquiries(pool: &PgPool, identity: &Identity) -> Result<Vec<Inquiry
     let mut tx = admin(pool, identity, RestrictedOperation::ListInquiries).await?;
     let mut inquiries = store::inquiries(&mut tx).await.map_err(db_error)?;
     inquiries.retain(|inquiry| api_policy::pending_review(inquiry.reviewed, false));
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "inquiries").await?;
     Ok(inquiries)
 }
 
@@ -63,7 +64,7 @@ pub async fn report_post(
     store::insert_report(&mut tx, id, &identity.uid, reason)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "report_post").await?;
     Ok(true)
 }
 
@@ -83,7 +84,7 @@ pub async fn hide_post(pool: &PgPool, identity: &Identity, id: Uuid) -> Result<b
     store::close_post_reports(&mut tx, id)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "hide_post").await?;
     Ok(true)
 }
 
@@ -99,7 +100,7 @@ pub async fn dismiss_report(pool: &PgPool, identity: &Identity, id: Uuid) -> Res
     store::log_action(&mut tx, &identity.uid, post, "dismiss_report")
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "dismiss_report").await?;
     Ok(true)
 }
 
@@ -126,7 +127,7 @@ pub async fn save_tag(
     } else {
         insert_tag(&mut tx, ja, en, "issue").await?
     };
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "save_tag").await?;
     Ok(tag)
 }
 
@@ -187,7 +188,7 @@ pub async fn send_inquiry(pool: &PgPool, reply_to: &str, body: &str) -> Result<b
     store::insert_inquiry(&mut tx, reply_to, body, checked_at)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "send_inquiry").await?;
     Ok(true)
 }
 
@@ -198,6 +199,6 @@ pub async fn close_inquiry(pool: &PgPool, identity: &Identity, id: Uuid) -> Resu
         return Ok(false);
     }
     let changed = store::close_inquiry(&mut tx, id).await.map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "close_inquiry").await?;
     Ok(changed)
 }

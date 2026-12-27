@@ -220,8 +220,13 @@ pub async fn expire_records(pool: PgPool) {
             "DELETE FROM daily_posts WHERE day < (now() AT TIME ZONE 'UTC')::date - 30",
             "DELETE FROM account_withdrawals WHERE firebase_deleted_at < now() - interval '30 days'",
         ] {
-            if let Err(error) = sqlx::query(query).execute(&pool).await {
-                tracing::error!(%error, "Retention cleanup failed");
+            match sqlx::query(query).execute(&pool).await {
+                Ok(result) => tracing::info!(
+                    query,
+                    deleted = result.rows_affected(),
+                    "Committed retention cleanup"
+                ),
+                Err(error) => tracing::error!(%error, query, "Could not commit retention cleanup"),
             }
         }
     }

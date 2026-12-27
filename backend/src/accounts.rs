@@ -9,6 +9,7 @@ use crate::{
     models::Profile,
     service_error::{Result, db_error},
     store::accounts as store,
+    transaction::commit,
 };
 
 pub struct Account {
@@ -101,7 +102,7 @@ pub async fn register(
         .await
         .map_err(db_error)?
         .ok_or("user_id_taken")?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "register").await?;
     Ok(profile)
 }
 
@@ -125,7 +126,7 @@ pub async fn update_profile(
     let profile = store::update_profile(&mut tx, &identity.uid, display_name, default_language)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "update_profile").await?;
     Ok(profile)
 }
 
@@ -158,15 +159,16 @@ pub async fn withdraw(app: &App, identity: &Identity) -> Result<bool> {
         Withdrawal::AlreadyFinished => return Ok(true),
         Withdrawal::Reject => return Err("forbidden".into()),
     }
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "withdraw").await?;
 
     // The local deletion is committed before calling Firebase. The withdrawal
     // marker blocks registration and lets the same user retry Firebase deletion.
     if !app.auth.delete_user(&identity.token).await {
         return Err("firebase_deletion_pending".into());
     }
-    store::finish_withdrawal(&app.pool, &identity.uid)
+    let recorded = store::finish_withdrawal(&app.pool, &identity.uid)
         .await
         .map_err(db_error)?;
+    tracing::info!(recorded, "Committed Firebase deletion record");
     Ok(true)
 }

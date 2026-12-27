@@ -147,13 +147,13 @@ pub async fn delete_local_account(connection: &mut PgConnection, uid: &str) -> s
     Ok(())
 }
 
-pub async fn finish_withdrawal(pool: &PgPool, uid: &str) -> sqlx::Result<()> {
-    sqlx::query(
+pub async fn finish_withdrawal(pool: &PgPool, uid: &str) -> sqlx::Result<u64> {
+    let result = sqlx::query(
         "UPDATE account_withdrawals SET firebase_deleted_at = now()
          WHERE uid_digest = sha256(convert_to($1, 'UTF8')) AND firebase_deleted_at IS NULL",
     )
     .bind(uid)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(result.rows_affected())
 }

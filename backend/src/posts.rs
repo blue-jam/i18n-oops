@@ -10,6 +10,7 @@ use crate::{
     models::{Post, PostPage},
     service_error::{Result, db_error},
     store::posts as store,
+    transaction::commit,
 };
 
 pub async fn list(
@@ -141,7 +142,7 @@ pub async fn delete_post(pool: &PgPool, identity: &Identity, id: Uuid) -> Result
     store::delete_owned(&mut tx, id, &identity.uid)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "delete_post").await?;
     Ok(true)
 }
 
@@ -171,7 +172,7 @@ pub async fn set_post_tags(
     if !api_policy::all_tags_persisted(tags.len(), inserted) {
         return Err("invalid_tags".into());
     }
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "set_post_tags").await?;
     Ok(true)
 }
 
@@ -190,6 +191,8 @@ pub enum CreateError {
     Limit,
     Tags,
     Database(sqlx::Error),
+    /// Already logged where the commit failed.
+    Commit,
 }
 
 impl From<sqlx::Error> for CreateError {
@@ -257,6 +260,8 @@ pub async fn create(
     if !api_policy::all_tags_persisted(tags.len(), inserted) {
         return Err(CreateError::Tags);
     }
-    tx.commit().await?;
+    commit(tx, "create_post")
+        .await
+        .map_err(|_| CreateError::Commit)?;
     Ok(id)
 }

@@ -11,6 +11,7 @@ mod moderation;
 mod posts;
 mod service_error;
 mod store;
+mod transaction;
 mod translations;
 
 use i18n_oops_api::api_policy;
@@ -312,6 +313,9 @@ async fn upload(
             return Err((StatusCode::TOO_MANY_REQUESTS, "daily_limit"));
         }
         Err(posts::CreateError::Tags) => return Err((StatusCode::BAD_REQUEST, "invalid_tags")),
+        Err(posts::CreateError::Commit) => {
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"));
+        }
         Err(posts::CreateError::Database(error)) => {
             tracing::error!(%error, "Post creation failed");
             return Err((StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"));

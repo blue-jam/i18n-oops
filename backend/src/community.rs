@@ -9,6 +9,7 @@ use crate::{
     moderation,
     service_error::{Result, db_error},
     store::community as store,
+    transaction::commit,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Enum)]
@@ -108,7 +109,7 @@ pub async fn react(
     store::set_reaction(&mut tx, id, &identity.uid, kind.key(), selected)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "react").await?;
     Ok(true)
 }
 
@@ -140,7 +141,7 @@ pub async fn request_tag(
     store::submit_tag(&mut tx, &identity.uid, name, category.key(), reason)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "request_tag").await?;
     Ok(true)
 }
 
@@ -187,6 +188,6 @@ pub async fn review_tag(
     {
         return Err("invalid_tag".into());
     }
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "review_tag").await?;
     Ok(true)
 }

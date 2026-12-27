@@ -8,6 +8,7 @@ use crate::{
     posts,
     service_error::{Result, db_error},
     store::{community::lock_public_post, translations as store},
+    transaction::commit,
 };
 
 #[derive(SimpleObject, sqlx::FromRow)]
@@ -78,7 +79,7 @@ pub async fn request(pool: &PgPool, identity: &Identity, id: Uuid, language: &st
     store::request(&mut tx, id, language, &identity.uid, day, next)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "request").await?;
     Ok(true)
 }
 
@@ -123,6 +124,6 @@ pub async fn finish(
     let updated = store::finish(&mut tx, id, language, content)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    commit(tx, "finish").await?;
     Ok(updated)
 }
