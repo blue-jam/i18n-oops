@@ -46,6 +46,20 @@ pub async fn set_reaction(
     Ok(())
 }
 
+/// Serializes one member's submissions until commit, then counts the open ones.
+pub async fn lock_open_tag_requests(connection: &mut PgConnection, uid: &str) -> sqlx::Result<i64> {
+    sqlx::query("SELECT pg_advisory_xact_lock(782342, hashtext($1))")
+        .bind(uid)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query_scalar(
+        "SELECT count(*) FROM tag_requests WHERE member_uid = $1 AND resolved_at IS NULL",
+    )
+    .bind(uid)
+    .fetch_one(connection)
+    .await
+}
+
 pub async fn submit_tag(
     connection: &mut PgConnection,
     uid: &str,

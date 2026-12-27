@@ -3,7 +3,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    api_policy::RestrictedOperation,
+    api_policy::{self, RestrictedOperation},
     identity::Identity,
     input::short_text,
     moderation,
@@ -130,6 +130,12 @@ pub async fn request_tag(
         || !short_text(reason, 1000, 4096)
     {
         return Err("invalid_tag_request".into());
+    }
+    let open = store::lock_open_tag_requests(&mut tx, &identity.uid)
+        .await
+        .map_err(db_error)?;
+    if !api_policy::can_submit_tag_request(open) {
+        return Err("tag_request_limit".into());
     }
     store::submit_tag(&mut tx, &identity.uid, name, category.key(), reason)
         .await

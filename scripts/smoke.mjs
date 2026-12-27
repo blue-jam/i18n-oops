@@ -334,6 +334,10 @@ try {
   }
   const requests = (await graphql(tagQueue, {}, adminAuthorization)).data.tagRequests;
   assert.equal(requests.length, 3);
+  const flood = await Promise.all([1, 2, 3].map((number) => graphql(requestTag, { name: `Extra ${number}` }, otherAuthorization)));
+  assert.deepEqual(flood.map((item) => item.data?.requestTag === true ? "accepted" : item.errors?.[0].message).sort(),
+    ["accepted", "accepted", "tag_request_limit"]);
+  sql("DELETE FROM tag_requests WHERE name LIKE 'Extra %'");
   const approve = { id: requests[0].id, decision: { approve: { nameJa: "テスト地域", nameEn: "Test region" } } };
   forbidden(await graphql(reviewTag, approve, otherAuthorization));
   const decisions = await Promise.all([graphql(reviewTag, approve, adminAuthorization), graphql(reviewTag, approve, adminAuthorization)]);

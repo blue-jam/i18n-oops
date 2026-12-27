@@ -7,8 +7,8 @@ use crate::api_policy_spec::{
     account_status_spec, all_tags_persisted_spec, ascii_lower_byte, ascii_space_or_control,
     can_accept_from_source_spec, can_accept_inquiry_spec, can_add_basic_tag_spec,
     can_complete_review_spec, can_moderate_visible_post_spec, can_register_spec,
-    certificate_cache_ttl_spec, composite_on_white_spec, decide_tag_save_spec,
-    firebase_claims_allowed_spec, has_byte_in_range, has_enabled_role_spec,
+    can_submit_tag_request_spec, certificate_cache_ttl_spec, composite_on_white_spec,
+    decide_tag_save_spec, firebase_claims_allowed_spec, has_byte_in_range, has_enabled_role_spec,
     image_dimensions_allowed_spec, image_fields_complete_spec, image_needs_downscale_spec,
     image_variant_spec, in_prefix_u128, listed_post_visible_spec, lowercase_bytes_spec,
     next_daily_count_spec, next_upload_field_spec, no_ascii_space_or_control,
@@ -39,6 +39,7 @@ pub const MAX_CERT_CACHE_TTL_SECS: u64 = 86_400;
 pub const RECENT_AUTH_WINDOW_SECS: u64 = 300;
 pub const PAGE_LIMIT: usize = 12;
 pub const MAX_BASIC_TAGS: i64 = 100;
+pub const MAX_OPEN_TAG_REQUESTS: i64 = 5;
 pub const MAX_HOURLY_INQUIRIES: i64 = 60;
 pub const MAX_HOURLY_INQUIRIES_PER_SOURCE: usize = 5;
 
@@ -985,6 +986,14 @@ pub fn decide_tag_save(
     }
 }
 
+/// 利用者がタグを申請できるか判定する（未処理の申請は5件まで）
+pub fn can_submit_tag_request(open: i64) -> (allowed: bool)
+    ensures
+        can_submit_tag_request_spec(open, allowed),
+{
+    (0..MAX_OPEN_TAG_REQUESTS).contains(&open)
+}
+
 /// 問い合わせを新規に受け付けられるか判定する（1時間あたり最大60件）
 pub fn can_accept_inquiry(count: i64) -> (allowed: bool)
     ensures
@@ -1400,6 +1409,15 @@ mod spots {
         runtime_assert(!can_accept_inquiry(60));
         runtime_assert(can_accept_from_source(4));
         runtime_assert(!can_accept_from_source(5));
+        runtime_assert(can_submit_tag_request(4));
+        runtime_assert(!can_submit_tag_request(5));
+    }
+
+    /// pdd_refute: a member with five open tag requests must not add a sixth.
+    #[cfg(pdd_refute = "tag_requests_exceed_limit")]
+    #[test]
+    fn refute_tag_requests_cannot_exceed_limit() {
+        runtime_assert(can_submit_tag_request(5));
     }
 
     /// pdd_refute: one source must not send a sixth inquiry within an hour.

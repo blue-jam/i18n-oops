@@ -40,8 +40,8 @@ function TagRequestForm({ locale, user }: { locale: Locale; user: User }) {
       if (!result.requestTag) throw new Error("invalid_tag_request");
       form.reset();
       setMessage(text.saved);
-    } catch {
-      setMessage(text.failed);
+    } catch (error) {
+      setMessage(error instanceof Error && error.message === "tag_request_limit" ? copy.tagRequestLimit : text.failed);
     } finally {
       setBusy(false);
     }
