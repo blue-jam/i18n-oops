@@ -115,7 +115,7 @@ jobs:
         working-directory: backend
         run: |
           cargo +1.96.0 tree --locked --edges normal,build --target all --prefix none > "${RUNNER_TEMP}/i18n-oops-crates.txt"
-          if rg '^(libsqlite3-sys|rsa) v' "${RUNNER_TEMP}/i18n-oops-crates.txt"; then
+          if grep -E '^(libsqlite3-sys|rsa) v' "${RUNNER_TEMP}/i18n-oops-crates.txt"; then
             echo "A dependency covered by an audit exception is now active."
             exit 1
           fi
