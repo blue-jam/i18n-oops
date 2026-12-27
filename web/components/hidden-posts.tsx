@@ -50,18 +50,20 @@ export function HiddenPosts({ locale, user }: { locale: Locale; user: User }) {
 
   if (!posts.length && !message) return null;
   return <section className="panel">
-    <h2>{review.hiddenPosts}</h2>
-    <p>{review.hiddenPostsHint}</p>
-    <ul className="review-list">{posts.map((post) => <li key={post.id}>
-      <p className="case-excerpt" lang={post.language} dir="auto">{post.body}</p>
-      {confirming === post.id ? <>
-        <p>{copy.deleteConfirm}</p>
-        <div className="actions">
-          <button type="button" className="button button-danger" disabled={busy} onClick={() => remove(post.id)}>{copy.delete}</button>
-          <button type="button" className="button" disabled={busy} onClick={() => setConfirming(undefined)}>{text.cancel}</button>
-        </div>
-      </> : <button type="button" className="button button-danger" disabled={busy} onClick={() => setConfirming(post.id)}>{copy.delete}</button>}
-    </li>)}</ul>
+    {posts.length > 0 && <>
+      <h2>{review.hiddenPosts}</h2>
+      <p>{review.hiddenPostsHint}</p>
+      <ul className="review-list">{posts.map((post) => <li key={post.id}>
+        <p className="case-excerpt" lang={post.language} dir="auto">{post.body}</p>
+        {confirming === post.id ? <>
+          <p>{copy.deleteConfirm}</p>
+          <div className="actions">
+            <button type="button" className="button button-danger" disabled={busy} onClick={() => remove(post.id)}>{copy.delete}</button>
+            <button type="button" className="button" disabled={busy} onClick={() => setConfirming(undefined)}>{text.cancel}</button>
+          </div>
+        </> : <button type="button" className="button button-danger" disabled={busy} onClick={() => setConfirming(post.id)}>{copy.delete}</button>}
+      </li>)}</ul>
+    </>}
     <p className="status" role="status">{message}</p>
   </section>;
 }
