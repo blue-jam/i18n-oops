@@ -38,7 +38,7 @@
 | `hidePost` | 有効な管理者は公開中の投稿を非表示にできる。非表示、対象投稿への未対応通報の終了、操作者と対象の監査記録を同時に保存する。再実行では `false` を返し、監査記録は増えない。 | `required_role`、`has_enabled_role`、`public_post_visible` |
 | `dismissReport` | 有効な管理者は未対応の通報を確認済みにできる。対象投稿の公開状態は維持し、監査記録を1件残す。確認済みまたは不在なら `false` を返す。 | `required_role`、`has_enabled_role`、`pending_review` |
 | `saveTag` | 有効な管理者は基本タグを作成・改名できる。日英それぞれ空白を除いて1〜50書記素、最大256バイト。同じ言語の同名タグは拒否する。100件に達したら新規作成を拒否し、既存タグの改名は引き続き受け付ける。改名でタグIDと投稿との関連は維持する。 | `required_role`、`has_enabled_role`、`text_within_limits`、`can_add_basic_tag` |
-| `sendInquiry` | 未ログインでも送信できる。メールアドレスを形式検査し、最大254バイトとする。本文は空白を除いて1〜2,000書記素、最大8,192バイト。受付判定の時点で、過去1時間の記録が60件あれば拒否する。確認済みの記録も件数に含める。 | `inquiry_address_allowed`、`text_within_limits`、`can_accept_inquiry` |
+| `sendInquiry` | 未ログインでも送信できる。メールアドレスを形式検査し、最大254バイトとする。本文は空白を除いて1〜2,000書記素、最大8,192バイト。1つのHTTPリクエストで送れる問い合わせは1件。送信元IP（IPv6は/64単位）が分かる場合は、同じ送信元から過去1時間に5件を超えて受け付けない。送信元の記録はバックエンドのメモリだけに置き、再起動で消える。受付判定の時点で、過去1時間の記録が60件あれば拒否する。確認済みの記録も件数に含める。 | `inquiry_address_allowed`、`text_within_limits`、`can_accept_inquiry`、`can_accept_from_source`。1リクエスト1件の制限は結合テストで確認する。 |
 | `closeInquiry` | 有効な管理者は未対応の問い合わせを確認済みにできる。返信先と本文は維持する。確認済みになった問い合わせは未対応一覧から外し、再実行では `false` を返す。 | `required_role`、`has_enabled_role`、`pending_review` |
 | `react` | 有効な利用者だけが公開中の投稿に種類別に付与・取り消しができる。同じ指定の再送で件数は増えない。投稿削除・利用者の退会時に関連行を削除する。 | `required_role`、`has_enabled_role`。一意制約と連鎖削除は結合テストで確認する。 |
 | `requestTag` | 有効な利用者だけが、名称・分類・理由を指定して申請できる。 | `required_role`、`has_enabled_role`、`text_within_limits` |

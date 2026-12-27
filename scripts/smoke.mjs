@@ -274,7 +274,23 @@ try {
   assert.equal((await graphql(close, { id: inquiry.id }, adminAuthorization)).data.closeInquiry, true);
   assert.equal((await graphql(close, { id: inquiry.id }, adminAuthorization)).data.closeInquiry, false);
   assert.deepEqual((await graphql(inquiries, {}, adminAuthorization)).data.inquiries, []);
-  sql("INSERT INTO inquiries (reply_to, body) SELECT 'quota@example.com', 'Test' FROM generate_series(1,58)");
+  const stored = () => Number(sql("SELECT count(*) FROM inquiries"));
+  const beforeAliases = stored();
+  const aliases = await graphql('mutation{a:sendInquiry(replyTo:"a@example.com",body:"One") b:sendInquiry(replyTo:"b@example.com",body:"Two")}');
+  assert.equal(aliases.errors[0].message, "inquiry_limit");
+  assert.equal(stored(), beforeAliases + 1);
+  const fromSource = (email, address) => fetch(`${apiOrigin}/graphql`, {
+    method: "POST", headers: { "content-type": "application/json", "x-client-ip": address },
+    body: JSON.stringify({ query: send, variables: { email } }),
+  }).then((response) => response.json());
+  // A rejected inquiry returns its slot, so five valid ones still fit.
+  assert.equal((await fromSource("invalid@example", "2001:db8::1")).errors[0].message, "invalid_inquiry");
+  for (let number = 1; number <= 5; number += 1) {
+    assert.equal((await fromSource("source@example.com", `2001:db8::${number}`)).data.sendInquiry, true);
+  }
+  assert.equal((await fromSource("source@example.com", "2001:db8::6")).errors[0].message, "inquiry_limit");
+  assert.equal((await fromSource("source@example.com", "192.0.2.1")).data.sendInquiry, true);
+  sql(`INSERT INTO inquiries (reply_to, body) SELECT 'quota@example.com', 'Test' FROM generate_series(1,${59 - stored()})`);
   const intake = await Promise.all([graphql(send, { email: "one@example.com" }), graphql(send, { email: "two@example.com" })]);
   assert.deepEqual(intake.map((item) => item.data?.sendInquiry === true ? "accepted" : item.errors?.[0].message).sort(),
     ["accepted", "inquiry_limit"]);

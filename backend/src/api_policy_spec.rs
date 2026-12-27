@@ -5,10 +5,10 @@ use ::vstd::prelude::*;
 
 #[allow(unused_imports)]
 use crate::api_policy::{
-    AccountStatus, MAX_BASIC_TAGS, MAX_HOURLY_INQUIRIES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS,
-    MAX_IMAGES_PER_POST, MAX_STORED_IMAGE_EDGE, MAX_TAGS_PER_POST, PAGE_LIMIT, PostContentCheck,
-    RECENT_AUTH_WINDOW_SECS, RestrictedOperation, TagSaveDecision, TextMetrics, UploadField,
-    Withdrawal,
+    AccountStatus, MAX_BASIC_TAGS, MAX_HOURLY_INQUIRIES, MAX_HOURLY_INQUIRIES_PER_SOURCE,
+    MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, MAX_IMAGES_PER_POST, MAX_STORED_IMAGE_EDGE,
+    MAX_TAGS_PER_POST, PAGE_LIMIT, PostContentCheck, RECENT_AUTH_WINDOW_SECS, RestrictedOperation,
+    TagSaveDecision, TextMetrics, UploadField, Withdrawal,
 };
 
 verus! {
@@ -366,6 +366,11 @@ pub open spec fn can_add_basic_tag_spec(count: i64, allowed: bool) -> bool {
 /// 過去1時間の問い合わせ件数が0〜59件のときだけ新規受付を許可する。
 pub open spec fn can_accept_inquiry_spec(count: i64, allowed: bool) -> bool {
     allowed == (0 <= count && count < MAX_HOURLY_INQUIRIES)
+}
+
+/// 送信元ごとの受付判定仕様
+pub open spec fn can_accept_from_source_spec(recent: usize, allowed: bool) -> bool {
+    allowed == (recent < MAX_HOURLY_INQUIRIES_PER_SOURCE)
 }
 
 /// 画像ファイル数と代替テキスト欄数の整合判定仕様

@@ -11,6 +11,11 @@ async function proxy(request: Request, upstreamPath: string) {
     if (value && (name !== "authorization" || request.method === "POST")) headers.set(name, value);
   }
 
+  // Name the header that the reverse proxy in front of this server overwrites with the client address.
+  const addressHeader = process.env.CLIENT_IP_HEADER;
+  const address = addressHeader ? request.headers.get(addressHeader)?.split(",").at(-1)?.trim() : undefined;
+  if (address) headers.set("x-client-ip", address);
+
   const options: RequestInit & { duplex?: "half" } = {
     method: request.method,
     headers,

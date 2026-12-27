@@ -4,6 +4,7 @@ use uuid::Uuid;
 use crate::{
     App, accounts, api_policy,
     identity::Identity,
+    inquiry_sources::Sender,
     models::{Inquiry, Post, PostPage, Profile, Report, Tag},
     moderation, posts,
     service_error::ServiceError,
@@ -203,7 +204,14 @@ impl ModerationMutation {
         reply_to: String,
         body: String,
     ) -> Result<bool> {
-        Ok(moderation::send_inquiry(&ctx.data::<App>()?.pool, &reply_to, &body).await?)
+        let app = ctx.data::<App>()?;
+        let reservation = app
+            .inquiries
+            .reserve(ctx.data::<Sender>()?)
+            .ok_or_else(|| async_graphql::Error::new("inquiry_limit"))?;
+        let sent = moderation::send_inquiry(&app.pool, &reply_to, &body).await?;
+        reservation.keep();
+        Ok(sent)
     }
 
     async fn close_inquiry(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {

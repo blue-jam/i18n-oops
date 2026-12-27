@@ -5,6 +5,7 @@ mod graphql;
 mod identity;
 mod images;
 mod input;
+mod inquiry_sources;
 mod models;
 mod moderation;
 mod posts;
@@ -53,6 +54,7 @@ pub struct App {
     pool: PgPool,
     auth: Arc<auth::Auth>,
     uploads: Arc<Semaphore>,
+    inquiries: Arc<inquiry_sources::InquirySources>,
 }
 
 #[derive(Clone)]
@@ -156,6 +158,7 @@ async fn main() -> anyhow::Result<()> {
         pool,
         auth: Arc::new(auth),
         uploads: Arc::new(Semaphore::new(2)),
+        inquiries: Arc::default(),
     };
     let schema = schema().data(app.clone()).finish();
     tokio::spawn(store::moderation::expire_records(app.pool.clone()));
@@ -186,6 +189,11 @@ async fn graphql(
     if let Some(identity) = identity::authenticate(&server.app, &headers).await {
         request = request.data(identity);
     }
+    // Only the web server, which overwrites this header, can reach the API.
+    let address = headers
+        .get("x-client-ip")
+        .and_then(|value| value.to_str().ok());
+    request = request.data(inquiry_sources::Sender::new(address));
     Json(server.schema.execute(request).await)
 }
 
