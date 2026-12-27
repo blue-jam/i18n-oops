@@ -61,7 +61,7 @@ export function TranslationReview({ locale, requests, busy, change }: {
     {requests.map(({ postId, body, originalLanguage, language, alts }) => {
       const variables = { id: postId, language };
       return <details className="review-entry" key={`${postId}-${language}`}>
-        <summary><bdi>{body.slice(0, 60)}</bdi> · <span lang={language}>{language === "ja" ? "日本語" : "English"}</span></summary>
+        <summary><bdi>{Array.from(new Intl.Segmenter().segment(body), ({ segment }) => segment).slice(0, 60).join("")}</bdi> · <span lang={language}>{language === "ja" ? "日本語" : "English"}</span></summary>
         <p className="post-body" lang={originalLanguage} dir="auto">{body}</p>
         <Link href={postPath(locale, postId)}>{copy.original}</Link>
         <form className="tag-form" onSubmit={(event) => {
