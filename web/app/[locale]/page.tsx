@@ -16,7 +16,13 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  return { title: messages[locale].feed };
+  const { feed: title, description } = messages[locale];
+  const images = [{ url: `/og-${locale}.png`, width: 1200, height: 630, alt: `i18n Oops: ${description}` }];
+  return {
+    title,
+    openGraph: { type: "website", title: "i18n Oops", description, url: `/${locale}`, siteName: "i18n Oops", images },
+    twitter: { card: "summary_large_image", title: "i18n Oops", description, images },
+  };
 }
 
 export default async function Home({ params, searchParams }: {
