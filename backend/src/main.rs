@@ -4,6 +4,7 @@ mod identity;
 mod inputs;
 mod inquiry_sources;
 mod query_limits;
+mod upload_attempts;
 
 use i18n_oops_api::{
     api_policy,
@@ -50,6 +51,7 @@ pub struct App {
     pool: PgPool,
     auth: Arc<auth::Auth>,
     uploads: Arc<Semaphore>,
+    attempts: Arc<upload_attempts::UploadAttempts>,
     inquiries: Arc<inquiry_sources::InquirySources>,
 }
 
@@ -155,6 +157,7 @@ async fn main() -> anyhow::Result<()> {
         pool,
         auth: Arc::new(auth),
         uploads: Arc::new(Semaphore::new(2)),
+        attempts: Arc::default(),
         inquiries: Arc::default(),
     };
     let schema = schema().data(app.clone()).finish();
@@ -220,11 +223,28 @@ async fn upload(
         ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
         _ => (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"),
     })?;
+    posts::check_daily_slot(&mut ApiTx::new(&app.pool), &identity.uid)
+        .await
+        .map_err(|error| match error {
+            ApiError::DailyLimit => (StatusCode::TOO_MANY_REQUESTS, "daily_limit"),
+            _ => (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"),
+        })?;
     let permit = app
         .uploads
         .clone()
         .try_acquire_owned()
         .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "upload_busy"))?;
+    let attempt = app
+        .attempts
+        .start(&identity.uid)
+        .map_err(|refusal| match refusal {
+            upload_attempts::Refusal::InProgress => {
+                (StatusCode::SERVICE_UNAVAILABLE, "upload_busy")
+            }
+            upload_attempts::Refusal::TooManyFailures => {
+                (StatusCode::TOO_MANY_REQUESTS, "upload_attempt_limit")
+            }
+        })?;
 
     let mut fields = HashMap::new();
     let mut files = Vec::new();
@@ -288,12 +308,12 @@ async fn upload(
     posts::check_content(body, language, &alts)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.code()))?;
 
-    let (permit, images) = tokio::task::spawn_blocking(move || {
+    let (permit, attempt, images) = tokio::task::spawn_blocking(move || {
         let images = files
             .into_iter()
             .map(|file| images::prepare(&file))
             .collect::<Result<Vec<_>, _>>();
-        (permit, images)
+        (permit, attempt, images)
     })
     .await
     .map_err(|error| {
@@ -319,6 +339,7 @@ async fn upload(
         ApiError::InvalidTags => (StatusCode::BAD_REQUEST, "invalid_tags"),
         _ => (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed"),
     })?;
+    attempt.succeeded();
     drop(permit);
     Ok((
         StatusCode::CREATED,

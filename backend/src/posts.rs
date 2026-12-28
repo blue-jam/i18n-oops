@@ -19,8 +19,8 @@ use crate::models::{Post, PostPage, post_author, post_hidden, post_key};
 use crate::models::{post_author_spec, post_hidden_spec, post_key_spec};
 #[cfg(verus_only)]
 use crate::posts_spec::{
-    all_known, alt_metrics, create_post_contract, delete_post_contract, erased,
-    hidden_posts_contract, images_added, page_contract, precedes, public_image_contract,
+    all_known, alt_metrics, check_daily_slot_contract, create_post_contract, delete_post_contract,
+    erased, hidden_posts_contract, images_added, page_contract, precedes, public_image_contract,
     public_post_contract, published, set_post_tags_contract, slot_taken, valid_content,
 };
 #[allow(unused_imports)] // Named only in contracts.
@@ -390,6 +390,23 @@ pub fn check_content(body: &str, language: &str, alts: &[String]) -> (result: Re
     }
 }
 
+/// Refuses a member whose slots for today are used up, before an upload costs image processing.
+/// `create` takes the slot and checks again.
+pub async fn check_daily_slot(db: &mut ApiTx, actor: &str) -> (result: Result<(), ApiError>)
+    ensures
+        world(final(db)) == world(old(db)),
+        check_daily_slot_contract(world(old(db)).db, actor@, result),
+{
+    let (count, limit) = match read_daily_usage(db, actor).await {
+        Ok(usage) => usage,
+        Err(error) => return Err(error),
+    };
+    if api_policy::next_daily_count(count, limit).is_none() {
+        return Err(ApiError::DailyLimit);
+    }
+    Ok(())
+}
+
 /// Publishes a post. The daily slot is taken in the same transaction, so a failure gives it back.
 pub async fn create(db: &mut ApiTx, actor: &str, body: &str, language: &str, alts: &[String], images: Vec<StoredImage>, tags: &[u128]) -> (result: Result<u128, ApiError>)
     ensures
@@ -693,6 +710,20 @@ async fn set_daily_count(db: &mut ApiTx, uid: &str, count: i32) -> (result: Resu
     store::set_daily_count(db.connection()?, uid, count)
         .await
         .map_err(log_failure)
+}
+
+// TRUSTED: reads the committed counter of today, zero without one, and the site setting.
+#[verifier::external_body]
+async fn read_daily_usage(db: &mut ApiTx, uid: &str) -> (result: Result<(i32, i32), ApiError>)
+    ensures
+        world(final(db)) == world(old(db)),
+        match result {
+            Ok((count, limit)) => count == daily_count(world(old(db)).db.daily_posts, uid@)
+                && limit == world(old(db)).db.daily_post_limit,
+            Err(error) => error == ApiError::Database,
+        },
+{
+    store::daily_usage(&db.pool, uid).await.map_err(log_failure)
 }
 
 // TRUSTED: a random version 4 UUID is taken to be unused. The primary key refuses a repeat.

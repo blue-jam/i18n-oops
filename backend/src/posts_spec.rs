@@ -79,6 +79,16 @@ pub open spec fn slot_taken(data: Data, actor: Seq<char>) -> Data {
     }
 }
 
+/// 今日の枠が残っている会員だけが通る。何も変えない。
+pub open spec fn check_daily_slot_contract(data: Data, actor: Seq<char>, result: Result<(), ApiError>) -> bool {
+    let under_limit = 0 <= daily_count(data.daily_posts, actor) < data.daily_post_limit;
+    match result {
+        Ok(()) => under_limit,
+        Err(ApiError::DailyLimit) => !under_limit,
+        Err(error) => error == ApiError::Database,
+    }
+}
+
 /// 成功時は投稿と枠1件が同時に増える。失敗時は枠も増えない。
 pub open spec fn create_post_contract(
     before: Data,

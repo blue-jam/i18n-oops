@@ -6,12 +6,12 @@ use ::vstd::prelude::*;
 use crate::api_policy_spec::{
     account_status_spec, all_tags_persisted_spec, ascii_lower_byte, ascii_space_or_control,
     can_accept_from_source_spec, can_accept_inquiry_spec, can_add_basic_tag_spec,
-    can_complete_review_spec, can_moderate_visible_post_spec, can_register_spec,
-    can_submit_tag_request_spec, certificate_cache_ttl_spec, composite_on_white_spec,
-    decide_tag_save_spec, firebase_claims_allowed_spec, has_byte_in_range, has_enabled_role_spec,
-    image_dimensions_allowed_spec, image_fields_complete_spec, image_needs_downscale_spec,
-    image_variant_spec, in_prefix_u128, listed_post_visible_spec, lowercase_bytes_spec,
-    next_daily_count_spec, next_upload_field_spec, no_ascii_space_or_control,
+    can_attempt_upload_spec, can_complete_review_spec, can_moderate_visible_post_spec,
+    can_register_spec, can_submit_tag_request_spec, certificate_cache_ttl_spec,
+    composite_on_white_spec, decide_tag_save_spec, firebase_claims_allowed_spec, has_byte_in_range,
+    has_enabled_role_spec, image_dimensions_allowed_spec, image_fields_complete_spec,
+    image_needs_downscale_spec, image_variant_spec, in_prefix_u128, listed_post_visible_spec,
+    lowercase_bytes_spec, next_daily_count_spec, next_upload_field_spec, no_ascii_space_or_control,
     owner_can_change_post_spec, page_size_spec, pending_review_spec, post_content_check_spec,
     public_post_visible_spec, recent_authentication_spec, required_role_spec,
     reserved_user_id_bytes_spec, reserved_user_id_spec, same_tag_set_u128, strictly_sorted_u128,
@@ -42,6 +42,7 @@ pub const MAX_BASIC_TAGS: i64 = 100;
 pub const MAX_OPEN_TAG_REQUESTS: i64 = 5;
 pub const MAX_HOURLY_INQUIRIES: i64 = 60;
 pub const MAX_HOURLY_INQUIRIES_PER_SOURCE: usize = 5;
+pub const MAX_HOURLY_FAILED_UPLOADS: usize = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccountStatus {
@@ -983,6 +984,14 @@ pub fn can_accept_from_source(recent: usize) -> (allowed: bool)
     recent < MAX_HOURLY_INQUIRIES_PER_SOURCE
 }
 
+/// 失敗したアップロードが少ない会員だけ、次を始められる（1時間あたり10件まで）
+pub fn can_attempt_upload(recent_failures: usize) -> (allowed: bool)
+    ensures
+        can_attempt_upload_spec(recent_failures, allowed),
+{
+    recent_failures < MAX_HOURLY_FAILED_UPLOADS
+}
+
 /// 画像ファイル数（1〜4枚）と代替テキスト欄数が一致するか判定する
 pub fn image_fields_complete(files: usize, alt_fields: usize) -> (complete: bool)
     ensures
@@ -1382,6 +1391,8 @@ mod spots {
         runtime_assert(!can_accept_inquiry(60));
         runtime_assert(can_accept_from_source(4));
         runtime_assert(!can_accept_from_source(5));
+        runtime_assert(can_attempt_upload(9));
+        runtime_assert(!can_attempt_upload(10));
         runtime_assert(can_submit_tag_request(4));
         runtime_assert(!can_submit_tag_request(5));
     }
@@ -1398,6 +1409,13 @@ mod spots {
     #[test]
     fn refute_source_cannot_exceed_limit() {
         runtime_assert(can_accept_from_source(5));
+    }
+
+    /// pdd_refute: a member with ten failed uploads within an hour must not start another.
+    #[cfg(pdd_refute = "failed_uploads_exceed_limit")]
+    #[test]
+    fn refute_failed_uploads_cannot_exceed_limit() {
+        runtime_assert(can_attempt_upload(10));
     }
 
     /// pdd_refute: creating a new basic tag when 100 tags already exist must not be permitted.

@@ -146,6 +146,19 @@ pub async fn daily_limit(connection: &mut PgConnection) -> sqlx::Result<i32> {
         .await
 }
 
+/// Today's count of the member and the limit, without locking either.
+pub async fn daily_usage(pool: &PgPool, uid: &str) -> sqlx::Result<(i32, i32)> {
+    sqlx::query_as(
+        "SELECT COALESCE((SELECT count FROM daily_posts
+                          WHERE owner_uid = $1 AND day = (now() AT TIME ZONE 'UTC')::date), 0),
+                daily_post_limit
+         FROM site_settings WHERE id",
+    )
+    .bind(uid)
+    .fetch_one(pool)
+    .await
+}
+
 pub async fn insert_first_slot(
     connection: &mut PgConnection,
     uid: &str,

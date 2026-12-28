@@ -118,7 +118,7 @@
 | --- | --- | --- |
 | `GET /health` | プロセスが要求に応答できるとき、本文なしの `204` を返す。DBの稼働判定は別の運用チェックで扱う。 | HTTP契約を結合テストで確認する。 |
 | `POST /graphql` | 認証済みのリクエストだけに利用者情報を渡す。公開操作は未ログインでも使える。JSON本文は128 KiBまで、クエリの深さは8、複雑度は200まで。1つの操作のルートフィールドは5個まで、そのうち `posts` は1個まで（別名とフラグメントも数える）。ブラウザは `POST /api/graphql` を使う。 | 操作ごとの業務判断は上の表、認証・転送・上限はHTTP境界として確認する。 |
-| `POST /posts` | 有効な利用者だけが、日次上限内で投稿できる。UTC日付とUIDごとに成功した投稿を1件数え、失敗時は枠を戻す。JPEG・PNG・WebPを1〜4枚、1枚10,000,000バイトまで受け付ける。本文は1〜1,000書記素、最大16,384バイト。代替テキストは画像ごとに1欄あり、空欄可、最大500書記素・4,096バイト。画像とタグを含めて保存に成功したときだけ `201` を返す。ブラウザは `POST /api/posts` を使う。 | [`create_post_contract`](../../backend/src/posts_spec.rs)、`required_role`、`has_enabled_role`、`next_daily_count`、`image_fields_complete`、`upload_chunk_fits`、`image_dimensions_allowed`、`text_within_limits`、`supported_language`、`tag_selection_allowed` |
+| `POST /posts` | 有効な利用者だけが、日次上限内で投稿できる。上限に達した利用者は画像を処理する前に拒否する。同じ利用者のアップロードは同時に1件で、失敗が1時間に10件になると受け付けない（回数はバックエンドのメモリだけに置き、再起動で消える）。UTC日付とUIDごとに成功した投稿を1件数え、失敗時は枠を戻す。JPEG・PNG・WebPを1〜4枚、1枚10,000,000バイトまで受け付ける。本文は1〜1,000書記素、最大16,384バイト。代替テキストは画像ごとに1欄あり、空欄可、最大500書記素・4,096バイト。画像とタグを含めて保存に成功したときだけ `201` を返す。ブラウザは `POST /api/posts` を使う。 | [`create_post_contract`・`check_daily_slot_contract`](../../backend/src/posts_spec.rs)、`can_attempt_upload`、`required_role`、`has_enabled_role`、`next_daily_count`、`image_fields_complete`、`upload_chunk_fits`、`image_dimensions_allowed`、`text_within_limits`、`supported_language`、`tag_selection_allowed` |
 | `GET /images/{id}/{variant}` | 公開中の投稿に属する画像の `full.jpg` または `thumb.jpg` を、キャッシュ禁止のJPEGとして返す。存在しない画像・非公開の画像・未対応の種類は取得を拒否する。ブラウザは `GET /api/images/{id}/{variant}` を使う。 | [`public_image_contract`](../../backend/src/posts_spec.rs)、`image_variant`、`public_post_visible`。配信ヘッダーと実データは結合テストで確認する。 |
 
 ## 証明と結合テストの境界

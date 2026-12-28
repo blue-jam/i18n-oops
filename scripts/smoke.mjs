@@ -151,7 +151,10 @@ try {
   }
 
   const results = await Promise.all([publish("Concurrent case A"), publish("Concurrent case B")]);
-  assert.deepEqual(results.map((response) => response.status).sort(), [201, 429]);
+  // The second upload finds the first still running, or the last slot already taken.
+  const statuses = results.map((response) => response.status).sort();
+  assert.equal(statuses[0], 201);
+  assert.ok([429, 503].includes(statuses[1]), `${statuses[1]}`);
   for (const result of results) {
     if (result.ok) ids.push((await result.json()).id);
   }
@@ -467,6 +470,18 @@ try {
   const another = await publish("Second account still has quota", otherAuthorization);
   assert.equal(another.status, 201);
   const otherId = (await another.json()).id;
+  // The daily limit answers before the image is looked at.
+  const invalidImage = new Blob(["not an image"]);
+  const atLimit = await publish("Over the limit", authorization, invalidImage);
+  assert.equal(atLimit.status, 429);
+  assert.match(await atLimit.text(), /daily_limit/);
+  // Failed uploads stop further ones, valid or not, after ten within an hour.
+  for (let number = 1; number <= 10; number += 1) {
+    assert.equal((await publish("Broken image", otherAuthorization, invalidImage)).status, 400, `${number}`);
+  }
+  const refused = await publish("Valid after failures", otherAuthorization);
+  assert.equal(refused.status, 429);
+  assert.match(await refused.text(), /upload_attempt_limit/);
   forbidden(await graphql("mutation{withdraw}"));
   forbidden(await graphql("mutation{withdraw}", {}, adminAuthorization));
   assert.equal((await graphql(react, { ...like, id: ids[3] }, otherAuthorization)).data.react, true);
