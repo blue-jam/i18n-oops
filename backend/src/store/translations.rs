@@ -49,12 +49,15 @@ pub async fn lock_intake(connection: &mut PgConnection) -> sqlx::Result<()> {
 pub async fn limits(
     connection: &mut PgConnection,
     uid: &str,
-) -> sqlx::Result<(Date, i32, i32, i64, i64)> {
+) -> sqlx::Result<(Date, i32, i32, i64, i64, i64, i64)> {
     sqlx::query_as(
         "SELECT today, daily_translation_limit, COALESCE(d.count, 0),
                 pending_translation_limit::bigint,
                 (SELECT count(*) FROM translations t JOIN posts p ON p.id = t.post_id
-                 WHERE t.status = 'pending' AND p.hidden_at IS NULL)
+                 WHERE t.status = 'pending' AND p.hidden_at IS NULL),
+                member_pending_translation_limit::bigint,
+                (SELECT count(*) FROM translations t JOIN posts p ON p.id = t.post_id
+                 WHERE t.status = 'pending' AND p.hidden_at IS NULL AND t.requester_uid = $1)
          FROM site_settings CROSS JOIN (SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date AS today) AS utc
          LEFT JOIN daily_translations d ON d.day = today AND d.member_uid = $1 WHERE id",
     ).bind(uid).fetch_one(connection).await
@@ -78,12 +81,14 @@ pub async fn request(
     .execute(&mut *connection)
     .await?;
     sqlx::query(
-        "INSERT INTO translations (post_id, language) VALUES ($1, $2)
-         ON CONFLICT (post_id, language) DO UPDATE SET status = 'pending', requested_at = now()
+        "INSERT INTO translations (post_id, language, requester_uid) VALUES ($1, $2, $3)
+         ON CONFLICT (post_id, language) DO UPDATE SET status = 'pending', requested_at = now(),
+             requester_uid = EXCLUDED.requester_uid
          WHERE translations.status = 'failed'",
     )
     .bind(post)
     .bind(language)
+    .bind(uid)
     .execute(connection)
     .await?;
     Ok(())
@@ -107,7 +112,7 @@ pub async fn finish(
         None => ("failed", None, None, None),
     };
     let result = sqlx::query(
-        "UPDATE translations SET status = $3, body = $4, alts = $5, machine = $6
+        "UPDATE translations SET status = $3, body = $4, alts = $5, machine = $6, requester_uid = NULL
          WHERE post_id = $1 AND language = $2 AND status = 'pending'",
     )
     .bind(id)

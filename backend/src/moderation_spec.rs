@@ -11,7 +11,7 @@ use crate::{
     api_policy_spec::valid_inquiry_address_spec,
     input::{bytes_of, short_text_ok, trim_of},
     models::{inquiry_reviewed_spec, report_hidden_spec, report_reviewed_spec},
-    state::{is_admin, is_member, is_public},
+    state::{daily_count, is_admin, is_member, is_public},
 };
 #[allow(unused_imports)] // Some names appear only in specifications.
 use crate::{
@@ -51,7 +51,12 @@ pub open spec fn reported_by(data: Data, post: u128, reporter: Seq<char>) -> boo
         && data.reports[report].post == post && data.reports[report].reporter == Some(reporter)
 }
 
-/// 同じ利用者の通報が残っていれば何も変えず、なければ1件だけ加える。
+/// 今日の通報の枠が残っている
+pub open spec fn has_report_slot(data: Data, reporter: Seq<char>) -> bool {
+    0 <= daily_count(data.daily_reports, reporter) < data.daily_report_limit
+}
+
+/// 同じ利用者の通報が残っていれば何も変えず、なければ1件だけ加えて枠を1つ使う。
 pub open spec fn report_recorded(before: Data, after: Data, post: u128, reporter: Seq<char>, reason: Seq<char>) -> bool {
     if reported_by(before, post, reporter) {
         after == before
@@ -61,6 +66,7 @@ pub open spec fn report_recorded(before: Data, after: Data, post: u128, reporter
                 report,
                 ReportRow { post, reporter: Some(reporter), reason, reviewed: false },
             ),
+            daily_reports: before.daily_reports.insert(reporter, daily_count(before.daily_reports, reporter) + 1),
             ..before
         })
     }
@@ -75,12 +81,15 @@ pub open spec fn report_post_contract(
     result: Result<bool, ApiError>,
 ) -> bool {
     let valid = short_text_ok(trim_of(reason), 500, 4_096);
-    let allowed = valid && is_member(before, actor) && is_public(before, post);
+    let allowed = valid && is_member(before, actor) && is_public(before, post)
+        && (reported_by(before, post, actor) || has_report_slot(before, actor));
     match result {
         Ok(true) => allowed && report_recorded(before, after, post, actor, trim_of(reason)),
         Ok(false) => is_member(before, actor) && !is_public(before, post) && after == before,
         Err(ApiError::InvalidReport) => !valid && after == before,
         Err(ApiError::Forbidden) => !is_member(before, actor) && after == before,
+        Err(ApiError::ReportDailyLimit) => valid && is_member(before, actor) && is_public(before, post)
+            && !reported_by(before, post, actor) && !has_report_slot(before, actor) && after == before,
         Err(ApiError::Database) => after == before
             || allowed && report_recorded(before, after, post, actor, trim_of(reason)),
         Err(_) => false,

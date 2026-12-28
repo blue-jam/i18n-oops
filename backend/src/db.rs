@@ -71,6 +71,8 @@ impl ApiError {
             Self::TagRequestLimit => "tag_request_limit",
             Self::TranslationDailyLimit => "translation_daily_limit",
             Self::TranslationQueueFull => "translation_queue_full",
+            Self::TranslationMemberQueueFull => "translation_member_queue_full",
+            Self::ReportDailyLimit => "report_daily_limit",
             Self::InvalidCursor => "invalid_cursor",
         }
     }
@@ -101,6 +103,8 @@ pub enum ApiError {
     TagRequestLimit,
     TranslationDailyLimit,
     TranslationQueueFull,
+    TranslationMemberQueueFull,
+    ReportDailyLimit,
     InvalidCursor,
 }
 

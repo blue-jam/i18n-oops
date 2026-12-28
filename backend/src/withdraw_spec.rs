@@ -43,6 +43,8 @@ pub ghost struct Data {
     pub daily_posts: Set<Seq<char>>,
     /// 1日の翻訳依頼数の記録がある UID
     pub daily_translations: Set<Seq<char>>,
+    /// 1日の通報数の記録がある UID
+    pub daily_reports: Set<Seq<char>>,
     /// 退会記録: UID → Firebase の削除が完了したか
     pub withdrawals: Map<Seq<char>, bool>,
 }
@@ -88,6 +90,7 @@ pub open spec fn has_nothing_of(before: Data, after: Data, actor: Seq<char>) -> 
         ==> after.tag_requests[request] != Some(actor)
     &&& !after.daily_posts.contains(actor)
     &&& !after.daily_translations.contains(actor)
+    &&& !after.daily_reports.contains(actor)
 }
 
 // ───────────────────────── 定理 ─────────────────────────

@@ -75,7 +75,7 @@ export function PostCommunity({ locale, id, target, status }: {
       router.refresh();
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
-      setMessage(code === "translation_daily_limit" ? copy.dailyLimit : code === "translation_queue_full" ? copy.queueFull : text.failed);
+      setMessage(code === "translation_daily_limit" ? copy.dailyLimit : code === "translation_queue_full" ? copy.queueFull : code === "translation_member_queue_full" ? copy.memberQueueFull : text.failed);
     } finally {
       setBusy(false);
     }

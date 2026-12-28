@@ -11,7 +11,10 @@ use crate::{
     api_policy_spec::supported_language_spec,
     input::trim_of,
     posts_spec::{delete_post_contract, valid_content},
-    state::{daily_count, is_admin, is_member, is_public, translation, views, with_translation},
+    state::{
+        daily_count, is_admin, is_member, is_public, member_pending_translations, translation,
+        views, with_translation,
+    },
 };
 #[allow(unused_imports)] // Some names appear only in specifications.
 use crate::{
@@ -22,8 +25,8 @@ use crate::{
 
 verus! {
 
-pub open spec fn pending_row() -> TranslationRow {
-    TranslationRow { status: "pending"@, body: None, alts: None, machine: None }
+pub open spec fn pending_row(requester: Seq<char>) -> TranslationRow {
+    TranslationRow { status: "pending"@, body: None, alts: None, machine: None, requester: Some(requester) }
 }
 
 pub open spec fn has_status(data: Data, post: u128, language: Seq<char>, status: Seq<char>) -> bool {
@@ -39,13 +42,18 @@ pub open spec fn requested(data: Data, actor: Seq<char>, post: u128, language: S
     Data {
         daily_translations: data.daily_translations.insert(actor, daily_count(data.daily_translations, actor) + 1),
         pending_translations: data.pending_translations + 1,
-        ..with_translation(data, post, language, pending_row())
+        ..with_translation(data, post, language, pending_row(actor))
     }
 }
 
 pub open spec fn has_room(data: Data, actor: Seq<char>) -> bool {
     &&& 0 <= daily_count(data.daily_translations, actor) < data.daily_translation_limit
     &&& 0 <= data.pending_translations < data.pending_translation_limit
+    &&& member_has_room(data, actor)
+}
+
+pub open spec fn member_has_room(data: Data, actor: Seq<char>) -> bool {
+    0 <= member_pending_translations(data, actor) < data.member_pending_translation_limit
 }
 
 pub open spec fn request_translation_contract(
@@ -69,6 +77,8 @@ pub open spec fn request_translation_contract(
         Err(ApiError::InvalidLanguage) => visible && !valid && after == before,
         Err(ApiError::TranslationDailyLimit) | Err(ApiError::TranslationQueueFull) =>
             fresh && !has_room(before, actor) && after == before,
+        Err(ApiError::TranslationMemberQueueFull) =>
+            fresh && !member_has_room(before, actor) && after == before,
         Err(ApiError::Database) => after == before
             || allowed && after == requested(before, actor, post, language),
         Err(_) => false,
@@ -111,8 +121,9 @@ pub open spec fn finished_row(text: Translated) -> TranslationRow {
             body: Some(trim_of(text.0@)),
             alts: Some(views(text.1@)),
             machine: Some(text.2),
+            requester: None,
         },
-        None => TranslationRow { status: "failed"@, body: None, alts: None, machine: None },
+        None => TranslationRow { status: "failed"@, body: None, alts: None, machine: None, requester: None },
     }
 }
 

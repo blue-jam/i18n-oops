@@ -54,6 +54,8 @@ pub ghost struct TranslationRow {
     pub body: Option<Seq<char>>,
     pub alts: Option<Seq<Seq<char>>>,
     pub machine: Option<bool>,
+    /// 保留中の依頼をした利用者
+    pub requester: Option<Seq<char>>,
 }
 
 /// 操作が読み書きする内容。日付のある件数は「今日」の分。
@@ -82,11 +84,14 @@ pub ghost struct Data {
     pub tag_requests: Map<u128, TagRequestRow>,
     pub daily_posts: Map<Seq<char>, int>,
     pub daily_translations: Map<Seq<char>, int>,
+    pub daily_reports: Map<Seq<char>, int>,
     /// 公開中の投稿にある保留中の翻訳の件数
     pub pending_translations: int,
     pub daily_post_limit: int,
     pub daily_translation_limit: int,
     pub pending_translation_limit: int,
+    pub daily_report_limit: int,
+    pub member_pending_translation_limit: int,
 }
 
 pub ghost struct World {
@@ -138,6 +143,9 @@ pub open spec fn with_translation(data: Data, post: u128, language: Seq<char>, r
     };
     Data { translations: data.translations.insert(post, languages.insert(language, row)), ..data }
 }
+
+/// その利用者が依頼した、公開中の投稿にある保留中の翻訳の件数
+pub uninterp spec fn member_pending_translations(data: Data, uid: Seq<char>) -> int;
 
 pub open spec fn views(values: Seq<String>) -> Seq<Seq<char>> {
     values.map_values(|value: String| value@)

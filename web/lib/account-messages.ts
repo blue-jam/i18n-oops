@@ -60,6 +60,7 @@ export const accountMessages = {
     inquiry_limit: "受付上限に達しました。時間をおいて再度お試しください。",
     invalid_inquiry: "返信先メールアドレスと本文を確認してください。本文は2,000文字までです。",
     invalid_report: "通報理由は500文字までです。",
+    report_daily_limit: "本日の通報の上限に達しました。",
   },
   en: {
     account: "Sign in & post",
@@ -122,6 +123,7 @@ export const accountMessages = {
     inquiry_limit: "The inbox has reached its intake limit. Try again later.",
     invalid_inquiry: "Check your email address and message. Messages can be up to 2,000 characters.",
     invalid_report: "Enter a reason of up to 500 characters.",
+    report_daily_limit: "You’ve reached today’s report limit.",
   },
 };
 

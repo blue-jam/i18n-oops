@@ -12,7 +12,7 @@ use async_graphql::{
 const MAX_ROOT_FIELDS: usize = 5;
 /// The post list costs far more than the other reads, above all in popularity order.
 const MAX_ROOT_POST_LISTS: usize = 1;
-/// Bounds the walk, since fragments are not yet checked for cycles when the query is parsed.
+/// Bounds the walk, since fragments that spread each other repeatedly grow it exponentially.
 const MAX_ROOT_SELECTIONS: usize = 32;
 
 fn within_limits(document: &ExecutableDocument, operation: &OperationDefinition) -> bool {

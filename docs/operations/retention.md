@@ -12,7 +12,7 @@ APIは起動時と、その後1時間ごとに、期限を過ぎた行を削除�
 | 管理者の対応記録 | `moderation_actions` | 記録から1年 |
 | 問い合わせと返信先 | `inquiries` | 受付から1年 |
 | 対応済みのタグ申請 | `tag_requests` | 対応完了から1年 |
-| 1日の投稿数・翻訳依頼数 | `daily_posts`, `daily_translations` | 対象日から30日。退会でも消える |
+| 1日の投稿数・翻訳依頼数・通報数 | `daily_posts`, `daily_translations`, `daily_reports` | 対象日から30日。退会でも消える |
 | Firebase削除まで完了した退会記録 | `account_withdrawals` | 完了から30日 |
 
 プロフィール、投稿、画像、翻訳、リアクションは、削除か退会の操作で消します。問い合わせ制限のためのIPアドレスはメモリーだけに持ち、1時間で数えなくなります。

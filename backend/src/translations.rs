@@ -21,7 +21,7 @@ use crate::posts::check_content;
 use crate::state::Data;
 #[cfg(verus_only)]
 #[allow(unused_imports)] // Named only in contracts.
-use crate::state::{translation, views};
+use crate::state::{member_pending_translations, translation, views};
 use crate::store::translations as store;
 #[cfg(verus_only)]
 use crate::translations_spec::{
@@ -91,13 +91,16 @@ pub async fn request(db: &mut ApiTx, actor: &str, post: u128, language: &str) ->
     if !api_policy::translation_needs_intake(state) {
         return Ok(true);
     }
-    let (daily_limit, used, pending_limit, pending) = match limits(db, actor).await {
+    let (daily_limit, used, pending_limit, pending, member_limit, member_pending) = match limits(db, actor).await {
         Ok(limits) => limits,
         Err(error) => return Err(error),
     };
     let Some(next) = api_policy::next_daily_count(used, daily_limit) else {
         return Err(ApiError::TranslationDailyLimit);
     };
+    if !api_policy::translation_queue_has_room(member_pending, member_limit) {
+        return Err(ApiError::TranslationMemberQueueFull);
+    }
     if !api_policy::translation_queue_has_room(pending, pending_limit) {
         return Err(ApiError::TranslationQueueFull);
     }
@@ -226,26 +229,29 @@ async fn read_status(db: &mut ApiTx, post: u128, language: &str) -> (result: Res
         .map_err(log_failure)
 }
 
-// TRUSTED: reads the limits, today's count of the member and the pending requests on public posts.
+// TRUSTED: reads the limits, today's count of the member, and the pending requests on public posts
+// in total and by the member.
 #[verifier::external_body]
-async fn limits(db: &mut ApiTx, uid: &str) -> (result: Result<(i32, i32, i64, i64), ApiError>)
+async fn limits(db: &mut ApiTx, uid: &str) -> (result: Result<(i32, i32, i64, i64, i64, i64), ApiError>)
     ensures
         world(final(db)) == world(old(db)),
         match result {
-            Ok((daily_limit, used, pending_limit, pending)) => {
+            Ok((daily_limit, used, pending_limit, pending, member_limit, member_pending)) => {
                 let data = world(old(db)).pending;
                 &&& daily_limit == data.daily_translation_limit
                 &&& used == crate::state::daily_count(data.daily_translations, uid@)
                 &&& pending_limit == data.pending_translation_limit
                 &&& pending == data.pending_translations
+                &&& member_limit == data.member_pending_translation_limit
+                &&& member_pending == member_pending_translations(data, uid@)
             },
             Err(error) => error == ApiError::Database,
         },
 {
-    let (today, daily_limit, used, pending_limit, pending) =
+    let (today, daily_limit, used, pending_limit, pending, member_limit, member_pending) =
         store::limits(db.connection()?, uid).await.map_err(log_failure)?;
     db.today = Some(today);
-    Ok((daily_limit, used, pending_limit, pending))
+    Ok((daily_limit, used, pending_limit, pending, member_limit, member_pending))
 }
 
 // TRUSTED: stores today's count and makes a missing or failed language pending.

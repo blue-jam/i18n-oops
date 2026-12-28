@@ -149,7 +149,17 @@ pub async fn report_post(db: &mut ApiTx, actor: &str, post: u128, reason: &str) 
     if !api_policy::can_moderate_visible_post(hidden) {
         return Ok(false);
     }
-    if let Err(error) = insert_report(db, post, actor, text).await {
+    let (reported, used, limit) = match report_usage(db, post, actor).await {
+        Ok(usage) => usage,
+        Err(error) => return Err(error),
+    };
+    if reported {
+        return Ok(true);
+    }
+    let Some(next) = api_policy::next_daily_count(used, limit) else {
+        return Err(ApiError::ReportDailyLimit);
+    };
+    if let Err(error) = record_report(db, post, actor, text, next).await {
         return Err(error);
     }
     if let Err(error) = commit(db, "report_post").await {
@@ -376,9 +386,36 @@ async fn lock_visible_post(db: &mut ApiTx, post: u128) -> (result: Result<Option
         .map_err(log_failure)
 }
 
-// TRUSTED: inserts one report under a new ID. The unique key on post and reporter keeps the first.
+// TRUSTED: takes the lock that serializes reports, so the limit stays true, then reads whether the
+// member's report of the post remains, today's count and the limit.
 #[verifier::external_body]
-async fn insert_report(db: &mut ApiTx, post: u128, reporter: &str, reason: &str) -> (result: Result<(), ApiError>)
+async fn report_usage(db: &mut ApiTx, post: u128, uid: &str) -> (result: Result<(bool, i32, i32), ApiError>)
+    ensures
+        world(final(db)) == world(old(db)),
+        match result {
+            Ok((reported, used, limit)) => {
+                let data = world(old(db)).pending;
+                &&& reported == crate::moderation_spec::reported_by(data, post, uid@)
+                &&& used == crate::state::daily_count(data.daily_reports, uid@)
+                &&& limit == data.daily_report_limit
+            },
+            Err(error) => error == ApiError::Database,
+        },
+{
+    let (today, reported, used, limit) =
+        store::report_usage(db.connection()?, Uuid::from_u128(post), uid)
+            .await
+            .map_err(log_failure)?;
+    db.today = Some(today);
+    Ok((reported, used, limit))
+}
+
+// TRUSTED: inserts the member's first report of the post under a new ID and stores today's count.
+#[verifier::external_body]
+async fn record_report(db: &mut ApiTx, post: u128, reporter: &str, reason: &str, count: i32) -> (result: Result<(), ApiError>)
+    requires
+        !crate::moderation_spec::reported_by(world(old(db)).pending, post, reporter@),
+        count == crate::state::daily_count(world(old(db)).pending.daily_reports, reporter@) + 1,
     ensures
         world(final(db)).db == world(old(db)).db,
         match result {
@@ -386,7 +423,8 @@ async fn insert_report(db: &mut ApiTx, post: u128, reporter: &str, reason: &str)
             Err(error) => error == ApiError::Database,
         },
 {
-    store::insert_report(db.connection()?, Uuid::from_u128(post), reporter, reason)
+    let day = db.today.ok_or(ApiError::Database)?;
+    store::record_report(db.connection()?, Uuid::from_u128(post), reporter, reason, day, count)
         .await
         .map_err(log_failure)
 }

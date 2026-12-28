@@ -1,5 +1,5 @@
 use sqlx::{PgConnection, PgPool};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::models::{Inquiry, Report, Tag};
@@ -52,19 +52,48 @@ pub async fn lock_post_for_moderation(
         .await
 }
 
-pub async fn insert_report(
+pub async fn report_usage(
+    connection: &mut PgConnection,
+    post: Uuid,
+    reporter: &str,
+) -> sqlx::Result<(Date, bool, i32, i32)> {
+    sqlx::query("SELECT pg_advisory_xact_lock(782341, 4)")
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query_as(
+        "SELECT today,
+                EXISTS (SELECT 1 FROM reports WHERE post_id = $1 AND reporter_uid = $2),
+                COALESCE(d.count, 0), daily_report_limit
+         FROM site_settings CROSS JOIN (SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date AS today) AS utc
+         LEFT JOIN daily_reports d ON d.day = today AND d.member_uid = $2 WHERE id",
+    )
+    .bind(post)
+    .bind(reporter)
+    .fetch_one(connection)
+    .await
+}
+
+pub async fn record_report(
     connection: &mut PgConnection,
     post: Uuid,
     reporter: &str,
     reason: &str,
+    day: Date,
+    count: i32,
 ) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO reports (post_id, reporter_uid, reason) VALUES ($1, $2, $3)")
+        .bind(post)
+        .bind(reporter)
+        .bind(reason)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query(
-        "INSERT INTO reports (post_id, reporter_uid, reason) VALUES ($1, $2, $3)
-         ON CONFLICT (post_id, reporter_uid) DO NOTHING",
+        "INSERT INTO daily_reports (member_uid, day, count) VALUES ($1, $2, $3)
+         ON CONFLICT (member_uid, day) DO UPDATE SET count = EXCLUDED.count",
     )
-    .bind(post)
     .bind(reporter)
-    .bind(reason)
+    .bind(day)
+    .bind(count)
     .execute(connection)
     .await?;
     Ok(())
@@ -215,6 +244,7 @@ pub async fn expire_records(pool: PgPool) {
             "DELETE FROM reports WHERE created_at < now() - interval '1 year'",
             "DELETE FROM moderation_actions WHERE created_at < now() - interval '1 year'",
             "DELETE FROM inquiries WHERE created_at < now() - interval '1 year'",
+            "DELETE FROM daily_reports WHERE day < (now() AT TIME ZONE 'UTC')::date - 30",
             "DELETE FROM daily_translations WHERE day < (now() AT TIME ZONE 'UTC')::date - 30",
             "DELETE FROM tag_requests WHERE resolved_at < now() - interval '1 year'",
             "DELETE FROM daily_posts WHERE day < (now() AT TIME ZONE 'UTC')::date - 30",

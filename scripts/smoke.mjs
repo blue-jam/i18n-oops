@@ -73,11 +73,11 @@ try {
     `{ a: ${popularList} b: ${popularList} }`,
     `{ a: ${popularList} ... on Query { b: ${popularList} } }`,
     `{ ...F ...F } fragment F on Query { ${popularList} }`,
-    "{ ...F } fragment F on Query { ...F }",
     `mutation { ${Array.from({ length: 6 }, (_, index) => `m${index}: __typename`).join(" ")} }`,
   ]) {
     assert.equal((await graphql(broad)).errors?.[0].message, "query_too_broad", broad);
   }
+  assert.ok((await graphql("{ ...F } fragment F on Query { ...F }")).errors?.length);
   const oversizedGraphQL = await fetch(`${origin}/api/graphql`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -118,7 +118,7 @@ try {
   const settings = await graphql('mutation { updateProfile(displayName: "Updated writer", defaultLanguage: "ja") { displayName } }', {}, authorization);
   assert.equal(settings.data.updateProfile.displayName, "Updated writer");
   assert.equal((await graphql('mutation { updateProfile(displayName: "Admin\\u202E") { displayName } }', {}, authorization)).errors[0].message, "invalid_display_name");
-  const joined = 'mutation($name:String!){updateProfile(displayName:$name){displayName}}';
+  const joined = 'mutation($name:String!){updateProfile(displayName:$name,defaultLanguage:"ja"){displayName}}';
   assert.equal((await graphql(joined, { name: "👩‍💻" }, authorization)).data.updateProfile.displayName, "👩‍💻");
   assert.equal((await graphql(joined, { name: "Updated writer" }, authorization)).data.updateProfile.displayName, "Updated writer");
   assert.equal((await graphql(access, {}, authorization)).data.account.defaultLanguage, "ja");
@@ -266,6 +266,12 @@ try {
   const reportList = "{ reports { id postId } }";
   const dismissId = (await graphql(reportList, {}, adminAuthorization)).data.reports.find((item) => item.postId === duplicatePost).id;
   const dismiss = "mutation($id:UUID!){dismissReport(id:$id)}";
+  // A repeated report uses no slot, and a new one is refused once today's are used.
+  sql("UPDATE site_settings SET daily_report_limit = 2");
+  assert.equal((await graphql(report, { id: duplicatePost }, otherAuthorization)).data.reportPost, true);
+  assert.equal((await graphql(report, { id: ids[2] }, otherAuthorization)).errors[0].message, "report_daily_limit");
+  assert.equal(sql("SELECT count FROM daily_reports WHERE member_uid = 'local-test-other'"), "2");
+  sql("UPDATE site_settings SET daily_report_limit = 10");
   forbidden(await graphql(dismiss, { id: dismissId }, authorization));
   assert.equal((await graphql(dismiss, { id: dismissId }, adminAuthorization)).data.dismissReport, true);
   assert.equal((await graphql(dismiss, { id: dismissId }, adminAuthorization)).data.dismissReport, false);
@@ -393,13 +399,19 @@ try {
   assert.equal((await graphql(translationQueue, {}, adminAuthorization)).data.pendingTranslations[0].postId, id);
   assert.equal((await graphql(readTranslation, { id })).data.translations[0].status, "pending");
 
-  sql("UPDATE site_settings SET pending_translation_limit = 2");
+  // The member's own waiting requests are limited apart from the whole queue.
+  sql("UPDATE site_settings SET member_pending_translation_limit = 1");
+  const own = sql("SELECT requester_uid FROM translations");
+  const waiting = own === "local-test-member" ? authorization : otherAuthorization;
+  assert.equal((await graphql(requestTranslation, { ...target, id: ids[1] }, waiting)).errors[0].message, "translation_member_queue_full");
+  sql("UPDATE site_settings SET member_pending_translation_limit = 5, pending_translation_limit = 2");
   const lastSlot = await Promise.all([ids[1], ids[2]].map((id) => graphql(requestTranslation, { ...target, id }, authorization)));
   assert.deepEqual(lastSlot.map((result) => result.data?.requestTranslation ? "accepted" : result.errors[0].message).sort(),
     ["accepted", "translation_queue_full"]);
   sql("UPDATE site_settings SET pending_translation_limit = 100");
   const pendingId = lastSlot[0].data?.requestTranslation ? ids[1] : ids[2];
   assert.equal((await graphql(finishTranslation, { ...target, id: pendingId }, adminAuthorization)).data.finishTranslation, true);
+  assert.equal(sql(`SELECT requester_uid IS NULL FROM translations WHERE post_id = '${pendingId}'`), "t");
   assert.equal((await graphql(readTranslation, { id: pendingId })).data.translations[0].status, "failed");
   assert.equal((await graphql(query, { id: pendingId })).data.post.body.startsWith("Case "), true);
   const used = sql("SELECT count FROM daily_translations WHERE member_uid = 'local-test-member'");
@@ -500,7 +512,8 @@ try {
     (SELECT count(*) FROM reports WHERE post_id NOT IN (${owned})),
     (SELECT count(*) FROM tag_requests),
     (SELECT count(*) FROM daily_posts WHERE owner_uid <> 'local-test-other'),
-    (SELECT count(*) FROM daily_translations WHERE member_uid <> 'local-test-other'))`);
+    (SELECT count(*) FROM daily_translations WHERE member_uid <> 'local-test-other'),
+    (SELECT count(*) FROM daily_reports WHERE member_uid <> 'local-test-other'))`);
   const keptRows = othersRows();
   const ownImages = sql(`SELECT string_agg(quote_literal(id), ',') FROM post_images WHERE post_id IN (${owned})`);
   assert.equal((await graphql("mutation{withdraw}", {}, otherAuthorization)).data.withdraw, true);
@@ -508,7 +521,8 @@ try {
   assert.equal(othersRows(), keptRows);
   for (const [table, column] of [["identities", "firebase_uid"], ["profiles", "firebase_uid"], ["posts", "owner_uid"],
     ["reactions", "member_uid"], ["reports", "reporter_uid"], ["tag_requests", "member_uid"],
-    ["daily_posts", "owner_uid"], ["daily_translations", "member_uid"]]) {
+    ["daily_posts", "owner_uid"], ["daily_translations", "member_uid"], ["daily_reports", "member_uid"],
+    ["translations", "requester_uid"]]) {
     assert.equal(sql(`SELECT count(*) FROM ${table} WHERE ${column} = 'local-test-other'`), "0", table);
   }
   assert.equal(sql(`SELECT count(*) FROM post_images WHERE id IN (${ownImages})`), "0");
