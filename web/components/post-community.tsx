@@ -14,6 +14,7 @@ import {
 import { requestGraphQL } from "@/lib/graphql";
 import type { Locale } from "@/lib/messages";
 import { isMember, useAccount } from "./member-gate";
+import { ReactionIcon } from "./reaction-icon";
 
 const kinds = { like: "LIKE", relate: "RELATE", learn: "LEARN" } as const;
 
@@ -86,10 +87,13 @@ export function PostCommunity({ locale, id, target, status }: {
     <div className="actions" role="group" aria-label={copy.reactions}>
       {(Object.keys(kinds) as (keyof typeof kinds)[]).map((kind) => {
         const reaction = items?.find((item) => item.kind === kind);
-        const label = `${copy[kind]} · ${items ? new Intl.NumberFormat(locale).format(reaction?.count ?? 0) : "…"}`;
-        return member ? <button type="button" key={kind} className="button" aria-pressed={reaction?.selected ?? false}
-          disabled={busy || !items} onClick={() => react(kind, !reaction?.selected)}>{label}</button>
-          : <span key={kind}>{label}</span>;
+        const count = items ? new Intl.NumberFormat(locale).format(reaction?.count ?? 0) : "…";
+        const name = `${copy[kind]} · ${count}`;
+        const content = <><ReactionIcon kind={kind} /><span aria-hidden="true">{count}</span></>;
+        return member ? <button type="button" key={kind} className="button" title={name} aria-label={name}
+          aria-pressed={reaction?.selected ?? false} disabled={busy || !items}
+          onClick={() => react(kind, !reaction?.selected)}>{content}</button>
+          : <span key={kind} className="reaction-count" title={name}>{content}<span className="sr-only">{name}</span></span>;
       })}
       {!member && <Link href={`/${locale}/account`}>{copy.signInToReact}</Link>}
     </div>
