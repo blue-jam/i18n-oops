@@ -96,7 +96,7 @@ pub async fn register(db: &mut ApiTx, actor: &str, user_id: &str, display_name: 
     let Some(id) = input::utf8(id) else {
         return Err(ApiError::InvalidUserId);
     };
-    if !short_text(name, 50, 512) {
+    if !short_text(name, 50, 512) || !input::is_plain(name) {
         return Err(ApiError::InvalidDisplayName);
     }
     if let Err(error) = begin(db).await {
@@ -133,7 +133,7 @@ pub async fn update_profile(db: &mut ApiTx, actor: &str, display_name: &str, def
         update_profile_contract(world(old(db)).db, world(final(db)).db, actor@, display_name@, optional_view(default_language), result),
 {
     let name = input::trimmed(display_name);
-    if !short_text(name, 50, 512) {
+    if !short_text(name, 50, 512) || !input::is_plain(name) {
         return Err(ApiError::InvalidDisplayName);
     }
     if let Some(language) = default_language {

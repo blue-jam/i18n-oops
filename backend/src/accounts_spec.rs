@@ -21,7 +21,7 @@ use crate::{
         lowercase_bytes_spec, reserved_user_id_bytes_spec, supported_language_spec,
         valid_user_id_spec,
     },
-    input::{bytes_of, short_text_ok, text_of, trim_of},
+    input::{bytes_of, plain_name, short_text_ok, text_of, trim_of},
     models::{profile_name, profile_user_id},
     state::{has_role, is_admin, is_member},
 };
@@ -61,7 +61,7 @@ pub open spec fn register_contract(
 ) -> bool {
     let id = registered_id(user_id);
     let name = trim_of(display_name);
-    let valid_name = short_text_ok(name, 50, 512);
+    let valid_name = short_text_ok(name, 50, 512) && plain_name(name);
     let taken_uid = before.identities.contains_key(actor) || before.withdrawals.contains(actor);
     let allowed = id is Some && valid_name && !taken_uid && !user_id_taken(before, id->0);
     match result {
@@ -102,7 +102,7 @@ pub open spec fn update_profile_contract(
     result: Result<Profile, ApiError>,
 ) -> bool {
     let name = trim_of(display_name);
-    let valid_name = short_text_ok(name, 50, 512);
+    let valid_name = short_text_ok(name, 50, 512) && plain_name(name);
     let valid_language = language matches Some(value) ==> supported_language_spec(value);
     let allowed = valid_name && valid_language && is_member(before, actor) && before.profiles.contains_key(actor);
     match result {

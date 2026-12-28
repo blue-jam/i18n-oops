@@ -82,6 +82,10 @@ try {
   forbidden(await graphql(register, details));
   assert.equal((await graphql(register, { id: "ADMIN", name: "Reserved" }, authorization)).errors[0].message, "invalid_user_id");
   assert.equal((await graphql(register, { id: "名_前", name: "Invalid ID" }, authorization)).errors[0].message, "invalid_user_id");
+  // Controls, line breaks and bidirectional controls disguise names; invisible names look empty.
+  for (const name of ["Line\nbreak", "Tab\tbed", "\u202Eretirw", "Isolated\u2067", "Marked\u200F", "\u200B\u2060", "\u3164"]) {
+    assert.equal((await graphql(register, { id: "disguised", name }, authorization)).errors[0].message, "invalid_display_name", JSON.stringify(name));
+  }
   forbidden(await graphql(register, details, adminAuthorization));
   assert.equal((await publish("Before registration")).status, 403);
   assert.equal((await publish("Admin post", adminAuthorization)).status, 403);
@@ -100,6 +104,10 @@ try {
   const ownerId = registered === 0 ? "mixed_id" : "first-user";
   const settings = await graphql('mutation { updateProfile(displayName: "Updated writer", defaultLanguage: "ja") { displayName } }', {}, authorization);
   assert.equal(settings.data.updateProfile.displayName, "Updated writer");
+  assert.equal((await graphql('mutation { updateProfile(displayName: "Admin\\u202E") { displayName } }', {}, authorization)).errors[0].message, "invalid_display_name");
+  const joined = 'mutation($name:String!){updateProfile(displayName:$name){displayName}}';
+  assert.equal((await graphql(joined, { name: "👩‍💻" }, authorization)).data.updateProfile.displayName, "👩‍💻");
+  assert.equal((await graphql(joined, { name: "Updated writer" }, authorization)).data.updateProfile.displayName, "Updated writer");
   assert.equal((await graphql(access, {}, authorization)).data.account.defaultLanguage, "ja");
   const profileRead = "query($id:String!){profile(userId:$id){userId displayName}}";
   const caseInsensitive = await graphql(profileRead, { id: ownerId.toUpperCase() });
