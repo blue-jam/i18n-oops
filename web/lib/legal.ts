@@ -55,7 +55,7 @@ export const legalDocuments: Record<Locale, Record<LegalDocumentName, LegalDocum
           body: [
             "投稿する本文、画像、代替テキストの著作権は、投稿者または元の権利者に残ります。投稿者は、自分が投稿してよいものだけを投稿してください。",
             "投稿者は運営者に対し、本サービスの提供と紹介に必要な範囲で、投稿を無償で掲載、複製、送信、縮小・変換、翻訳する非独占的な権利を許諾します。この範囲には、SNSで共有したときに表示される画像と説明文の提供が含まれます。投稿者は、この範囲の利用について著作者人格権を行使しません。",
-            "この許諾は、投稿を削除するか退会すると終了します。ただし、バックアップに残る期間と、共有先などの第三者がすでに取得した複製には及びません。",
+            "この許諾は、投稿を削除するか退会すると終了します。ただし、共有先などの第三者がすでに取得した複製には及びません。",
           ],
         },
         {
@@ -139,14 +139,14 @@ export const legalDocuments: Record<Locale, Record<LegalDocumentName, LegalDocum
             "1日の利用回数：約30日（退会した場合は、そのときに削除します）",
             "退会の記録（識別子から作ったハッシュ値）：認証アカウントの削除が完了してから30日。完了していない場合は、完了まで保存します。古いログイン情報で再登録されるのを防ぐためです。",
             "アクセスの記録：30日",
-            "バックアップ：最大4週間。削除した情報もこの期間は残ります。バックアップから復元した場合は、削除した情報を公開しないようにします。",
+            "バックアップ：現在は作成していません。障害が起きた場合、投稿などを復元できないことがあります。",
           ],
         },
         {
           heading: "5. 外部への提供と委託",
           body: [
             "法令に基づく場合などを除き、本人の同意なく個人情報を第三者に提供しません。情報を販売することはありません。",
-            "認証のためにGoogle LLCのFirebase Authenticationを利用しています。Firebase Authenticationは米国のデータセンターで情報を処理します。サーバーとバックアップの保管には、外部の事業者を利用します。",
+            "認証のためにGoogle LLCのFirebase Authenticationを利用しています。Firebase Authenticationは米国のデータセンターで情報を処理します。サーバーには、GMOインターネット株式会社のVPSサービス「ConoHa」を利用し、データは日本国内のサーバーに保存します。",
             "米国の個人情報保護の制度は、個人情報保護委員会の公表する情報を参照してください。Googleは、国際的な基準に基づく安全管理を行うことを公表しています。",
           ],
           links: [
@@ -222,7 +222,7 @@ export const legalDocuments: Record<Locale, Record<LegalDocumentName, LegalDocum
           body: [
             "The copyright in the text, images and alt text stays with you or the original owner. Post only what you are allowed to post.",
             "You grant the operator a non-exclusive, royalty-free permission to display, copy, transmit, resize, convert and translate your posts as far as needed to provide and introduce the service, including the image and description shown when a post is shared on social media. You won’t assert moral rights against these uses.",
-            "This permission ends when you delete the post or your account. It doesn’t cover the time the post remains in backups, or copies that third parties already made.",
+            "This permission ends when you delete the post or your account. It doesn’t cover copies that third parties already made.",
           ],
         },
         {
@@ -306,14 +306,14 @@ export const legalDocuments: Record<Locale, Record<LegalDocumentName, LegalDocum
             "Daily usage counts: about 30 days, or until you delete your account",
             "Account deletion record (a hash of the identifier): 30 days after the sign-in account is deleted, or until that deletion succeeds. It stops old sign-in data from registering again.",
             "Access records: 30 days",
-            "Backups: up to four weeks, including information you have deleted. After restoring a backup, deleted information is not published again.",
+            "Backups: none are made at present. After a failure, posts and other data may not be recoverable.",
           ],
         },
         {
           heading: "5. Sharing and service providers",
           body: [
             "We don’t give personal information to third parties without your consent, except as required by law. We don’t sell it.",
-            "Google LLC’s Firebase Authentication handles sign-in and processes data in data centers in the United States. External providers host the server and backups.",
+            "Google LLC’s Firebase Authentication handles sign-in and processes data in data centers in the United States. The server is a ConoHa VPS from GMO Internet, Inc., and data is stored on servers in Japan.",
             "For the United States’ privacy system, see the information published by Japan’s Personal Information Protection Commission. Google states that it applies security measures based on international standards.",
           ],
           links: [

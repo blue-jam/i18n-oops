@@ -30,17 +30,14 @@
 - Authentication で Google ログインを有効にします。
 - 承認済みドメインに公開ドメインを追加します。
 
-## ログの保存期間
+## ログ
 
-コンテナのログは `journald` に送ります。VPSの `/etc/docker/daemon.json` で `"log-driver": "journald"` にします。Coolify の導入時に書かれた `log-opts`（`max-size`、`max-file`）は `journald` で使えないため削除します。残すと Docker が起動しません。
+APIとWebは、IPアドレスを含むアクセスログを出しません。Coolify のプロキシ（Traefik）は、トラフィック分析を有効にしたときにアクセスログを記録します。このログの削除はサイズと世代数によるもので、日数では指定できません。
 
-Docker の再起動後、ログドライバーは作り直したコンテナから変わります。アプリと Coolify のプロキシを再作成し、次の出力が `journald` になることを確認します。
+- **Servers > 対象サーバー > Analytics** のトラフィック分析は、無効のままにします。
+- **Servers > 対象サーバー > Proxy > Configuration** に `--accesslog` の行がないことを確認します。
 
-```sh
-docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}}' $(docker ps -q)
-```
-
-期間の設定は [保存期間と自動消去](retention.md) に従います。
+アクセスログを記録する場合は、有効にする前に、30日で消える仕組みを [保存期間と自動消去](retention.md) に沿って用意します。
 
 ## デプロイ後
 
@@ -49,9 +46,9 @@ docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}}' $(docker ps -
 3. 管理専用アカウントのUIDを、`postgres` コンテナの `psql -U i18n_oops -d i18n_oops` で登録します。SQLは [README](../../README.md#管理者の設定) にあります。
 4. [実装・公開チェックリスト](../implementation/README.md) の公開環境の項目を確認します。
 
-## 未設定：バックアップ
+## バックアップ
 
-データは Docker ボリューム `postgres-data` にだけあります。保存先が決まるまで、VPSの故障やボリュームの削除で失ったデータは戻せません。Coolify でリソースを削除するときは、ボリュームも消す指定に注意します。手順は [バックアップと復元](backup.md) にあります。
+作成しません（2026年12月28日決定）。データは Docker ボリューム `postgres-data` にだけあり、VPSの故障やボリュームの削除で失ったデータは戻せません。Coolify でリソースを削除するときは、ボリュームも消す指定に注意します。作成を始めるときは、[バックアップと復元](backup.md) に沿って設定し、プライバシーポリシーを改定します。
 
 ## 手元での確認
 
