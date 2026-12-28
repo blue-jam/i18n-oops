@@ -92,9 +92,10 @@ jobs:
         with:
           node-version: "24"
       - name: Install PDD Kit 0.0.18 and the pinned Verus and Rust
+        # The installer is pinned to the commit of the 0.0.18 tag, which could be moved later.
         run: |
           curl --fail --show-error --silent --location --retry 3 \
-            https://raw.githubusercontent.com/githubnext/pdd-kit/0.0.18/scripts/install.sh \
+            https://raw.githubusercontent.com/githubnext/pdd-kit/23ae5e7f63139e9a92b45691d55fdcbbae175404/scripts/install.sh \
             | bash -s -- --version 0.0.18 --minimal
           "$HOME/.local/bin/pdd-kit" tool verus install
           rustup toolchain install 1.100.0 --profile minimal --component rust-src
