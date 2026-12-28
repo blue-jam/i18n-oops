@@ -8,7 +8,8 @@
 2. Docker Compose Location を `/compose.production.yaml`、Base Directory を `/` にします。
 3. Domains で `web` サービスに `https://公開ドメイン:3000` を設定します。`:3000` はコンテナ内の転送先で、利用者は通常の443番でアクセスします。`api` と `postgres` にはドメインもポートも設定しません。
 4. 「Connect To Predefined Network」は無効のままにします。APIは、Webが渡す送信元IPを信用します。
-5. 次の環境変数を設定してから、デプロイします。
+5. Advanced の Build にある **Build arguments** を **Managed manually in Dockerfile** にします。自動挿入のままだと、Coolify が `web` の Dockerfile の内容を `api` の Dockerfile に混ぜてしまい、ビルドが `"/package.json": not found` で失敗します（2026年12月28日に確認）。必要な `ARG` は Dockerfile と Compose に書いてあります。
+6. 次の環境変数を設定してから、デプロイします。
 
 | 変数 | 値 | 使う時点 |
 | --- | --- | --- |
