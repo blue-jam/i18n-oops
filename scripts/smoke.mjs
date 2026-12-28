@@ -65,6 +65,19 @@ try {
   assert.equal((await fetch(`${origin}/api/health`)).status, 404);
   const expensiveQuery = `{ ${[0, 1, 2].map((index) => `tags${index}: tags { id }`).join(" ")} }`;
   assert.ok((await graphql(expensiveQuery)).errors?.length);
+  const popularList = "posts(popular: true) { nextCursor }";
+  const fields = (count) => Array.from({ length: count }, (_, index) => `f${index}: __typename`).join(" ");
+  assert.equal((await graphql(`{ ${popularList} ${fields(4)} }`)).errors, undefined);
+  for (const broad of [
+    `{ ${fields(6)} }`,
+    `{ a: ${popularList} b: ${popularList} }`,
+    `{ a: ${popularList} ... on Query { b: ${popularList} } }`,
+    `{ ...F ...F } fragment F on Query { ${popularList} }`,
+    "{ ...F } fragment F on Query { ...F }",
+    `mutation { ${Array.from({ length: 6 }, (_, index) => `m${index}: __typename`).join(" ")} }`,
+  ]) {
+    assert.equal((await graphql(broad)).errors?.[0].message, "query_too_broad", broad);
+  }
   const oversizedGraphQL = await fetch(`${origin}/api/graphql`, {
     method: "POST",
     headers: { "content-type": "application/json" },

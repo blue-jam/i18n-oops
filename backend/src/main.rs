@@ -3,6 +3,7 @@ mod graphql;
 mod identity;
 mod inputs;
 mod inquiry_sources;
+mod query_limits;
 
 use i18n_oops_api::{
     api_policy,
@@ -76,6 +77,7 @@ fn schema() -> async_graphql::SchemaBuilder<Query, Mutation, EmptySubscription> 
     )
     .limit_depth(8)
     .limit_complexity(200)
+    .extension(query_limits::RootLimit)
 }
 
 #[tokio::main]
