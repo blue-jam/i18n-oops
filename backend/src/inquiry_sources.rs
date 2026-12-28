@@ -49,11 +49,11 @@ fn parse_address(value: &str) -> Option<IpAddr> {
     address
 }
 
-/// An IPv6 sender usually holds a whole /64, so it counts as one source.
+/// One IPv6 subscriber can hold many /64 networks, often a whole /48, so a /48 counts as one source.
 fn network(address: IpAddr) -> IpAddr {
     match address.to_canonical() {
         IpAddr::V4(v4) => IpAddr::V4(v4),
-        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 80))),
     }
 }
 

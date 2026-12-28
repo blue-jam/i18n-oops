@@ -293,7 +293,8 @@ try {
   for (let number = 1; number <= 5; number += 1) {
     assert.equal((await fromSource("source@example.com", `2001:db8::${number}`)).data.sendInquiry, true);
   }
-  for (const address of ["2001:db8::6", "[2001:db8::7]", "[2001:db8::8]:443"]) {
+  // Another /64 of the same /48 is the same source.
+  for (const address of ["2001:db8::6", "[2001:db8::7]", "[2001:db8::8]:443", "2001:db8:0:ffff::1"]) {
     assert.equal((await fromSource("source@example.com", address)).errors[0].message, "inquiry_limit");
   }
   for (let number = 1; number <= 5; number += 1) {
