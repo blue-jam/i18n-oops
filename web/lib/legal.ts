@@ -23,7 +23,7 @@ export const legalDocuments: Record<Locale, Record<LegalDocumentName, LegalDocum
     terms: {
       title: "利用規約",
       intro: [
-        "この規約は、Junpei Nakashima（以下「運営者」）が提供する i18n Oops（以下「本サービス」）の利用条件です。本サービスを利用する方は、この規約に従ってください。",
+        "この規約は、中島淳平（以下「運営者」）が提供する i18n Oops（以下「本サービス」）の利用条件です。本サービスを利用する方は、この規約に従ってください。",
       ],
       sections: [
         {
@@ -101,11 +101,11 @@ export const legalDocuments: Record<Locale, Record<LegalDocumentName, LegalDocum
     },
     privacy: {
       title: "プライバシーポリシー",
-      intro: ["Junpei Nakashima（以下「運営者」）は、i18n Oops（以下「本サービス」）で扱う利用者の情報を、次のとおり取り扱います。"],
+      intro: ["中島淳平（以下「運営者」）は、i18n Oops（以下「本サービス」）で扱う利用者の情報を、次のとおり取り扱います。"],
       sections: [
         {
           heading: "1. 運営者",
-          body: ["個人情報取扱事業者は Junpei Nakashima です。住所は、問い合わせフォームからご請求があれば、遅滞なくお答えします。"],
+          body: ["個人情報取扱事業者は中島淳平です。住所は、問い合わせフォームからご請求があれば、遅滞なくお答えします。"],
         },
         {
           heading: "2. 取得する情報",
